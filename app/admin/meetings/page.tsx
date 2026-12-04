@@ -8,6 +8,7 @@ import {
     type SponsorsPage,
 } from "./actions";
 import SponsorsTable from "./SponsorsTable";
+import DownloadMenu from "@/app/admin/_components/DownloadMenu";
 
 // ---------------------------------------------------------------------------
 // /admin/meetings — sponsor list for the Manage Meetings section.
@@ -75,13 +76,23 @@ export default async function AdminMeetingsPage({
 
     // Render the sponsor table with the fetched data and query parameters.
     return (
-        <SponsorsTable
-            selectedEvent={selectedEvent}
-            query={query}
-            sortField={sortField}
-            sortDir={sortDir}
-            data={data}
-            boothProblemCount={boothProblemCount}
-        />
+        <>
+            <SponsorsTable
+                selectedEvent={selectedEvent}
+                query={query}
+                sortField={sortField}
+                sortDir={sortDir}
+                data={data}
+                boothProblemCount={boothProblemCount}
+            />
+            <DownloadMenu
+                options={[
+                    { label: "Overview", kind: "sponsor-overview" },
+                    { label: "All requests", kind: "requests" },
+                    { label: "All scheduled", kind: "sponsor-meetings" },
+                ]}
+                disabled={!selectedEvent}
+            />
+        </>
     );
 }

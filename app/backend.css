@@ -809,6 +809,7 @@
 }
 .adm-help-note {
     margin-top: 12px;
+    margin-bottom: 12px;
     padding: 10px 14px;
     background: var(--s2);
     border: 1px solid var(--border);

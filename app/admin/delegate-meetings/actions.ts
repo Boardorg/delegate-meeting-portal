@@ -110,7 +110,7 @@ function matchExclusion(ctx: MatchingContext, a: Attendee): D2DExclusion | null 
  * Returns a sorted, searched, paginated page of delegates for an event.
  * The list has every delegate who can be matched for D2D, plus anyone else who already has a D2D meeting.
  *
- * @param {{ eventCode: string; q?: string; sortField?: DelegateSortField; sortDir?: "asc" | "desc"; page?: number }} params
+ * @param {{ eventCode: string; q?: string; sortField?: DelegateSortField; sortDir?: "asc" | "desc"; page?: number; pageSize?: number }} params
  * @returns {Promise<DelegatesPage>} The page of rows plus totals.
  */
 export async function listDelegatesPage(params: {
@@ -119,6 +119,7 @@ export async function listDelegatesPage(params: {
     sortField?: DelegateSortField;
     sortDir?: "asc" | "desc";
     page?: number;
+    pageSize?: number;
 }): Promise<DelegatesPage> {
     const ctx = await loadMatchingContext(params.eventCode);
 

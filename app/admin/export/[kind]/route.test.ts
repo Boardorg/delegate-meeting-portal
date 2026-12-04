@@ -209,7 +209,7 @@ describe("downloads", () => {
     });
 
     test("AC11: one company's download names the company in the file and fills Sponsor Company", async () => {
-        getMeetingDetail.mockResolvedValue({ sponsor: { name: "Acme, Inc." }, meetings: [MEETING], timezone: "UTC" });
+        getMeetingDetail.mockResolvedValue({ sponsor: { name: "Acme, Inc." }, meetings: [MEETING], timezone: "UTC", appointmentsRead: true });
 
         const res = await download("sponsor-meetings", "sponsorId=acct-1");
 
@@ -221,7 +221,7 @@ describe("downloads", () => {
     });
 
     test("AC11: All scheduled uses every sponsor's rows, with no name in the file", async () => {
-        listAllSponsorMeetingRows.mockResolvedValue({ rows: [{ ...MEETING, sponsorCompany: "Acme" }], timezone: "UTC" });
+        listAllSponsorMeetingRows.mockResolvedValue({ rows: [{ ...MEETING, sponsorCompany: "Acme" }], timezone: "UTC", appointmentsRead: true });
 
         const res = await download("sponsor-meetings");
 
@@ -231,7 +231,7 @@ describe("downloads", () => {
     });
 
     test("AC11: one delegate's download names the delegate in the file", async () => {
-        getDelegateMeetingDetail.mockResolvedValue({ delegate: { name: "Zoë O'Brien" }, meetings: [], timezone: "UTC" });
+        getDelegateMeetingDetail.mockResolvedValue({ delegate: { name: "Zoë O'Brien" }, meetings: [], timezone: "UTC", appointmentsRead: true });
 
         const res = await download("delegate-meetings", "delegateId=d1");
 
@@ -244,8 +244,8 @@ describe("downloads", () => {
     test("each other kind reads its rows for the active event", async () => {
         listSponsorRows.mockResolvedValue({ rows: [], appointmentsRead: true });
         listDelegateRows.mockResolvedValue({ rows: [], appointmentsRead: true });
-        listAllD2DMeetingRows.mockResolvedValue({ rows: [], timezone: "UTC" });
-        listRoundtables.mockResolvedValue({ rows: [], unassigned: [{ delegateId: "d1", name: "Dee", company: "Globex", email: "dee@example.com" }] });
+        listAllD2DMeetingRows.mockResolvedValue({ rows: [], timezone: "UTC", appointmentsRead: true });
+        listRoundtables.mockResolvedValue({ rows: [], unassigned: [{ delegateId: "d1", name: "Dee", company: "Globex", email: "dee@example.com" }], appointmentsRead: true });
         loadEventScheduleData.mockResolvedValue({ timezone: "UTC" });
 
         for (const kind of ["sponsors", "delegates", "d2d-meetings", "roundtables"]) {
@@ -260,5 +260,64 @@ describe("downloads", () => {
         expect(listDelegateRows).toHaveBeenCalledWith("NALES26");
         expect(listAllD2DMeetingRows).toHaveBeenCalledWith("NALES26");
         expect(listRoundtables).toHaveBeenCalledWith("NALES26");
+    });
+});
+
+describe("when Cvent's appointment list can't be read", () => {
+    /** The exact message decision 9 gives. */
+    const MESSAGE = "Couldn't read appointments from Cvent. Try again in a minute.";
+
+    beforeEach(() => {
+        // Every loader has rows, but says Cvent's appointments weren't read.
+        listSponsorRows.mockResolvedValue({ rows: [], appointmentsRead: false });
+        listAllSponsorMeetingRows.mockResolvedValue({ rows: [{ ...MEETING, sponsorCompany: "Acme" }], timezone: "UTC", appointmentsRead: false });
+        getMeetingDetail.mockResolvedValue({ sponsor: { name: "Acme" }, meetings: [MEETING], timezone: "UTC", appointmentsRead: false });
+        listDelegateRows.mockResolvedValue({ rows: [], appointmentsRead: false });
+        listAllD2DMeetingRows.mockResolvedValue({ rows: [], timezone: "UTC", appointmentsRead: false });
+        getDelegateMeetingDetail.mockResolvedValue({ delegate: { name: "Dee" }, meetings: [], timezone: "UTC", appointmentsRead: false });
+        listRoundtables.mockResolvedValue({
+            rows: [],
+            unassigned: [{ delegateId: "d1", name: "Dee", company: "Globex", email: "dee@example.com" }],
+            appointmentsRead: false,
+        });
+    });
+
+    const REFUSED: Array<[string, string]> = [
+        ["sponsors", ""],
+        ["sponsor-meetings", ""],
+        ["sponsor-meetings", "sponsorId=acct-1"],
+        ["delegates", ""],
+        ["d2d-meetings", ""],
+        ["delegate-meetings", "delegateId=d1"],
+        ["roundtables", ""],
+        ["roundtables-unassigned", ""],
+    ];
+
+    for (const [kind, query] of REFUSED) {
+        test(`AC16: ${kind}${query ? `?${query}` : ""} returns 503 with the message and no file`, async () => {
+            const res = await download(kind, query);
+
+            expect(res.status).toBe(503);
+            expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+            expect(res.headers.get("Content-Disposition")).toBeNull();
+            expect(await res.text()).toBe(MESSAGE);
+        });
+    }
+
+    test("AC16: requests still downloads, since it doesn't use Cvent's appointment list", async () => {
+        listRequestRows.mockResolvedValue([]);
+
+        const res = await download("requests");
+
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+    });
+
+    test("AC16: an unknown sponsor or delegate is still 404", async () => {
+        getMeetingDetail.mockResolvedValue(null);
+        getDelegateMeetingDetail.mockResolvedValue(null);
+
+        expect((await download("sponsor-meetings", "sponsorId=nope")).status).toBe(404);
+        expect((await download("delegate-meetings", "delegateId=nope")).status).toBe(404);
     });
 });

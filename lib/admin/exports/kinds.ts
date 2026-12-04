@@ -21,6 +21,12 @@ export const EXPORT_KINDS = [
 /** One kind of download. */
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
+/**
+ * The 503 message when Cvent's appointment list can't be read.
+ * Every kind but requests uses that list, so the route refuses rather than send a file that looks complete.
+ */
+export const CVENT_UNREADABLE_MESSAGE = "Couldn't read appointments from Cvent. Try again in a minute.";
+
 /** A parsed download request. Only the per-sponsor and per-delegate kinds carry an id. */
 export type ExportRequest =
     | { kind: "sponsor-meetings"; sponsorId: string | null }

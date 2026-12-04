@@ -12,6 +12,8 @@ import MaintenanceReportPanel from "../meetings/MaintenanceReportPanel";
 import type { SyncReport } from "@/lib/cvent/syncReport";
 import type { MaintenanceReport } from "../meetings/actions";
 import RoundtableReportPanel from "./RoundtableReportPanel";
+import { DownloadButton } from "../_components/DownloadButton";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import {
     clearUnsyncedRoundtablesForEvent,
     pushAllRoundtablesForEvent,
@@ -327,6 +329,13 @@ export default function RoundtablesTable({ selectedEvent, data, timezone }: Prop
                 </tbody>
             </table>
 
+            {/* Every roundtable for the event. */}
+            {selectedEvent && (
+                <div className="adm-download-row">
+                    <DownloadButton href={exportHref("roundtables")} />
+                </div>
+            )}
+
             <div style={{ marginTop: 24 }}>
                 <div className="adm-chart-title">Unassigned Delegates ({data.unassigned.length})</div>
                 <p className="adm-help-note">
@@ -354,6 +363,13 @@ export default function RoundtablesTable({ selectedEvent, data, timezone }: Prop
                             ))}
                         </tbody>
                     </table>
+                )}
+
+                {/* The unassigned delegates, with their emails. */}
+                {selectedEvent && (
+                    <div className="adm-download-row">
+                        <DownloadButton href={exportHref("roundtables-unassigned")} />
+                    </div>
                 )}
             </div>
         </div>

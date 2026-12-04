@@ -33,6 +33,21 @@ export type ParsedExportRequest =
     | { ok: false; message: string };
 
 /**
+ * Builds the URL of a download, for the download buttons.
+ *
+ * @param {ExportKind} kind - The download kind.
+ * @param {{ sponsorId?: string; delegateId?: string }} [ids] - The sponsor or delegate it is for, if any.
+ * @returns {string} The URL path and query string.
+ */
+export function exportHref(kind: ExportKind, ids: { sponsorId?: string; delegateId?: string } = {}): string {
+    const query = new URLSearchParams();
+    if (ids.sponsorId) query.set("sponsorId", ids.sponsorId);
+    if (ids.delegateId) query.set("delegateId", ids.delegateId);
+    const qs = query.toString();
+    return `/admin/export/${kind}${qs ? `?${qs}` : ""}`;
+}
+
+/**
  * Checks a path segment against the download kinds.
  *
  * @param {string} kind - The path segment.

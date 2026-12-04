@@ -10,6 +10,8 @@ import SyncReportPanel from "../../meetings/SyncReportPanel";
 import { StatChip } from "../../meetings/_components/StatChip";
 import { SlotSelect } from "../../meetings/_components/SlotSelect";
 import { LegendItem, SourceChip, SyncChip } from "../../meetings/_components/MeetingChips";
+import { DownloadButton } from "../../_components/DownloadButton";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import {
     getD2DSlotOptions,
     moveD2DMeeting,
@@ -196,6 +198,13 @@ export default function DelegateMeetingDetail({ delegate, meetings, eventCode, t
                             ))}
                         </tbody>
                     </table>
+                </div>
+            )}
+
+            {/* This delegate's D2D and S2D meetings, with a Type column to tell them apart. */}
+            {eventCode && (
+                <div className="adm-download-row">
+                    <DownloadButton href={exportHref("delegate-meetings", { delegateId: delegate.delegateId })} />
                 </div>
             )}
 

@@ -27,6 +27,8 @@ import {
 import { StatChip } from "../_components/StatChip";
 import { TierPill } from "../_components/TierPill";
 import { SlotSelect } from "../_components/SlotSelect";
+import { DownloadButton } from "../../_components/DownloadButton";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import {
     LegendItem,
     MatchKindChip,
@@ -243,6 +245,13 @@ export default function MeetingDetail({ sponsor, meetings, eventCode, timezone }
                             ))}
                         </tbody>
                     </table>
+                </div>
+            )}
+
+            {/* This company's meetings, in the same file layout as All scheduled on Sponsor Meetings. */}
+            {eventCode && (
+                <div className="adm-download-row">
+                    <DownloadButton href={exportHref("sponsor-meetings", { sponsorId: sponsor.accountId })} />
                 </div>
             )}
 

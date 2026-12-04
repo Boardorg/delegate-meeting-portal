@@ -495,6 +495,51 @@
     gap: 6px;
 }
 
+/* ── CSV downloads (DownloadButton, DownloadMenu) ── */
+/* The row of download controls below a table. */
+.adm-download-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 12px;
+}
+/* A link or summary that looks like .adm-new-btn. */
+.adm-download-btn {
+    display: inline-block;
+    text-decoration: none;
+    list-style: none;
+}
+.adm-download-btn::-webkit-details-marker {
+    display: none;
+}
+.adm-download-menu {
+    position: relative;
+    display: inline-block;
+}
+/* The list opens above the button, since the menu sits at the bottom of the page. */
+.adm-download-menu-list {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 4px);
+    z-index: 10;
+    min-width: 180px;
+    list-style: none;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 4px;
+}
+.adm-download-menu-item {
+    display: block;
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text);
+    text-decoration: none;
+}
+.adm-download-menu-item:hover {
+    background: var(--s2);
+}
+
 /* ── Tier pill (TierPill component) ── */
 .tier-pill {
     font-size: 10px;

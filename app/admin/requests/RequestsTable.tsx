@@ -15,6 +15,8 @@ import Select, { type StylesConfig } from "react-select";
 import { fmtDateTime } from "@/lib/format";
 import { SortableHeaders } from "../_components/SortableHeaders";
 import { TablePagination } from "../_components/TablePagination";
+import { DownloadButton } from "../_components/DownloadButton";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import {
     createRequest,
     updateRequest,
@@ -556,6 +558,13 @@ export default function RequestsTable({
                 noun="request"
                 busy={pending}
             />
+
+            {/* Every request for the event, whatever the search, sort and page. */}
+            {selectedEvent && (
+                <div className="adm-download-row">
+                    <DownloadButton href={exportHref("requests")} />
+                </div>
+            )}
         </div>
     );
 }

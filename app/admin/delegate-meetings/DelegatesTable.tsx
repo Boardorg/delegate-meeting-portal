@@ -13,6 +13,8 @@ import {
 import { useDebounce } from "use-debounce";
 import { SortableHeaders } from "../_components/SortableHeaders";
 import { TablePagination } from "../_components/TablePagination";
+import { DownloadMenu } from "../_components/DownloadMenu";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import { ConfirmModal } from "../meetings/_components/ConfirmModal";
 import { ProgressCell } from "../meetings/_components/ProgressCell";
 import SyncReportPanel from "../meetings/SyncReportPanel";
@@ -372,6 +374,18 @@ export default function DelegatesTable({ selectedEvent, query, sortField, sortDi
             </table>
 
             <TablePagination table={table} total={data.total} noun="delegate" busy={false} />
+
+            {/* Every delegate or D2D meeting for the event, whatever the search, sort and page. */}
+            {selectedEvent && (
+                <div className="adm-download-row">
+                    <DownloadMenu
+                        items={[
+                            { label: "Overview", href: exportHref("delegates") },
+                            { label: "All scheduled", href: exportHref("d2d-meetings") },
+                        ]}
+                    />
+                </div>
+            )}
         </div>
     );
 }

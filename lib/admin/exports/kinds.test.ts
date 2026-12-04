@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { EXPORT_KINDS, exportFilename, fileNamePart, parseExportRequest } from "./kinds";
+import { EXPORT_KINDS, exportFilename, exportHref, fileNamePart, parseExportRequest } from "./kinds";
 
 // ---------------------------------------------------------------------------
 // The download kinds and file names, without a request.
@@ -49,6 +49,19 @@ describe("parseExportRequest", () => {
             ok: true,
             request: { kind: "sponsor-meetings", sponsorId: "acct-1" },
         });
+    });
+});
+
+describe("exportHref", () => {
+    test("builds a download URL the route parses back to the same request", () => {
+        expect(exportHref("requests")).toBe("/admin/export/requests");
+        const href = exportHref("delegate-meetings", { delegateId: "a&b=c" });
+        const url = new URL(href, "http://localhost");
+        expect(parseExportRequest("delegate-meetings", url.searchParams)).toEqual({
+            ok: true,
+            request: { kind: "delegate-meetings", delegateId: "a&b=c" },
+        });
+        expect(exportHref("sponsor-meetings", { sponsorId: "acct-1" })).toBe("/admin/export/sponsor-meetings?sponsorId=acct-1");
     });
 });
 

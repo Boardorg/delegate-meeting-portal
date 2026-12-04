@@ -17,11 +17,12 @@ import { roundtableColumns } from "@/lib/admin/exports/roundtables";
 import { UNASSIGNED_COLUMNS } from "@/lib/admin/exports/unassigned";
 import { listRequestRows } from "@/app/admin/requests/actions";
 import { listSponsorRows } from "@/app/admin/meetings/actions";
-import { getMeetingDetail, listAllSponsorMeetingRows } from "@/app/admin/meetings/[sponsorId]/actions";
+import { listAllSponsorMeetingRows, loadMeetingDetail } from "@/app/admin/meetings/[sponsorId]/actions";
 import { listAllD2DMeetingRows, listDelegateRows } from "@/app/admin/delegate-meetings/actions";
-import { getDelegateMeetingDetail } from "@/app/admin/delegate-meetings/[delegateId]/actions";
+import { loadDelegateMeetingDetail } from "@/app/admin/delegate-meetings/[delegateId]/actions";
 import { listRoundtables } from "@/app/admin/roundtables/actions";
 import { loadEventScheduleData } from "@/lib/cvent/mapper";
+import { allCventRead, scheduleWasRead, type CventReads } from "@/lib/cvent/reads";
 
 // ---------------------------------------------------------------------------
 // /admin/export/[kind]: every admin CSV download.
@@ -48,7 +49,7 @@ const NOT_FOUND: RefusedExport = {
     message: "That sponsor or delegate wasn't found for this event.",
 };
 
-/** The refusal when Cvent's appointment list can't be read, so the rows would be incomplete. */
+/** The refusal when a Cvent read a download depends on fails, so the rows would be incomplete. */
 const CVENT_UNREADABLE: RefusedExport = { ok: false, status: 503, message: CVENT_UNREADABLE_MESSAGE };
 
 /**
@@ -66,29 +67,30 @@ function textResponse(status: number, message: string): Response {
 }
 
 /**
- * Builds a download's CSV, unless Cvent's appointment list couldn't be read for it.
+ * Builds a download's CSV, unless a Cvent read its rows depend on failed.
  * No partial file is sent, because a file is easy to share as if it were complete.
  *
- * @param {boolean} appointmentsRead - Whether the rows' loader read Cvent's appointment list.
+ * @param {Partial<CventReads>} reads - Which reads behind the rows succeeded, from the same load as the rows.
  * @param {T[]} rows - The rows.
  * @param {CsvColumn<T>[]} columns - The columns.
  * @param {string} [name] - The company or delegate name for the file name.
  * @returns {BuiltExport | RefusedExport} The CSV, or a 503 refusal.
  */
 function csvUnlessUnread<T>(
-    appointmentsRead: boolean,
+    reads: Partial<CventReads>,
     rows: T[],
     columns: CsvColumn<T>[],
     name?: string,
 ): BuiltExport | RefusedExport {
-    if (!appointmentsRead) return CVENT_UNREADABLE;
+    if (!allCventRead(reads)) return CVENT_UNREADABLE;
     return { ok: true, csv: toCsv(rows, columns), name };
 }
 
 /**
  * Builds one download for an event.
+ * Refuses with 503 when a Cvent read it depends on fails: the appointment list, the attendee lookup or the event schedule.
  * Refuses with 404 when the sponsor or delegate it names isn't known for the event.
- * Refuses with 503 when Cvent's appointment list can't be read, for every kind but requests.
+ * The 503 is checked first, because a failed attendee lookup leaves every sponsor and delegate unknown.
  *
  * @param {ExportRequest} request - The parsed download request.
  * @param {string} eventCode - The active event.
@@ -97,57 +99,59 @@ function csvUnlessUnread<T>(
 async function buildExport(request: ExportRequest, eventCode: string): Promise<BuiltExport | RefusedExport> {
     switch (request.kind) {
         case "requests": {
-            // Requests don't use Cvent's appointment list, so they download whether or not it can be read.
-            // Created and Updated are in the event's timezone, since a server can't know the admin's.
-            const [rows, schedule] = await Promise.all([listRequestRows(eventCode), loadEventScheduleData(eventCode)]);
-            return { ok: true, csv: toCsv(rows, requestColumns(schedule.timezone)) };
+            // Requests don't use Cvent's appointment list.
+            // They need the attendee names, and the event's timezone for Created and Updated.
+            // A server can't know the admin's timezone, so the event's is used.
+            const [list, schedule] = await Promise.all([listRequestRows(eventCode), loadEventScheduleData(eventCode)]);
+            return csvUnlessUnread(
+                { ...list.reads, scheduleRead: scheduleWasRead(schedule) },
+                list.rows,
+                requestColumns(schedule.timezone),
+            );
         }
         case "sponsors": {
-            const { rows, appointmentsRead } = await listSponsorRows(eventCode);
-            return csvUnlessUnread(appointmentsRead, rows, SPONSOR_COLUMNS);
+            const { rows, reads } = await listSponsorRows(eventCode);
+            return csvUnlessUnread(reads, rows, SPONSOR_COLUMNS);
         }
         case "sponsor-meetings": {
             if (!request.sponsorId) {
                 const all = await listAllSponsorMeetingRows(eventCode);
-                return csvUnlessUnread(all.appointmentsRead, all.rows, sponsorMeetingColumns(all.timezone));
+                return csvUnlessUnread(all.reads, all.rows, sponsorMeetingColumns(all.timezone));
             }
-            const detail = await getMeetingDetail({ sponsorId: request.sponsorId, eventCode });
+            const { detail, reads } = await loadMeetingDetail({ sponsorId: request.sponsorId, eventCode });
+            if (!allCventRead(reads)) return CVENT_UNREADABLE;
             if (!detail) return NOT_FOUND;
             const rows = detail.meetings.map((m) => ({ ...m, sponsorCompany: detail.sponsor.name }));
-            return csvUnlessUnread(
-                detail.appointmentsRead,
-                rows,
-                sponsorMeetingColumns(detail.timezone),
-                detail.sponsor.name,
-            );
+            return csvUnlessUnread(reads, rows, sponsorMeetingColumns(detail.timezone), detail.sponsor.name);
         }
         case "delegates": {
-            const { rows, appointmentsRead } = await listDelegateRows(eventCode);
-            return csvUnlessUnread(appointmentsRead, rows, DELEGATE_COLUMNS);
+            const { rows, reads } = await listDelegateRows(eventCode);
+            return csvUnlessUnread(reads, rows, DELEGATE_COLUMNS);
         }
         case "d2d-meetings": {
             const all = await listAllD2DMeetingRows(eventCode);
-            return csvUnlessUnread(all.appointmentsRead, all.rows, d2dMeetingColumns(all.timezone));
+            return csvUnlessUnread(all.reads, all.rows, d2dMeetingColumns(all.timezone));
         }
         case "delegate-meetings": {
-            const detail = await getDelegateMeetingDetail({ delegateId: request.delegateId, eventCode });
+            const { detail, reads } = await loadDelegateMeetingDetail({ delegateId: request.delegateId, eventCode });
+            if (!allCventRead(reads)) return CVENT_UNREADABLE;
             if (!detail) return NOT_FOUND;
             return csvUnlessUnread(
-                detail.appointmentsRead,
+                reads,
                 detail.meetings,
                 delegateMeetingColumns(detail.timezone),
                 detail.delegate.name,
             );
         }
         case "roundtables": {
-            // The page reads the timezone from the schedule data the same way.
-            const [overview, schedule] = await Promise.all([listRoundtables(eventCode), loadEventScheduleData(eventCode)]);
-            return csvUnlessUnread(overview.appointmentsRead, overview.rows, roundtableColumns(schedule.timezone));
+            // The timezone comes from the same schedule data as the table times.
+            const overview = await listRoundtables(eventCode);
+            return csvUnlessUnread(overview.reads, overview.rows, roundtableColumns(overview.timezone));
         }
         case "roundtables-unassigned": {
             // Who is unassigned depends on each delegate's meetings, including those only in Cvent.
             const overview = await listRoundtables(eventCode);
-            return csvUnlessUnread(overview.appointmentsRead, overview.unassigned, UNASSIGNED_COLUMNS);
+            return csvUnlessUnread(overview.reads, overview.unassigned, UNASSIGNED_COLUMNS);
         }
     }
 }
@@ -155,8 +159,8 @@ async function buildExport(request: ExportRequest, eventCode: string): Promise<B
 /**
  * Serves one admin CSV download for the active event.
  * A non-admin gets 403.
+ * Every kind gets 503 when a Cvent read it depends on fails.
  * An unknown kind, no active event, a missing delegateId, or an unknown sponsor or delegate gets 404.
- * Every kind but requests gets 503 when Cvent's appointment list can't be read.
  *
  * @param {NextRequest} request - The request, for its query string.
  * @param {{ params: Promise<{ kind: string }> }} context - The route params.

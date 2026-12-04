@@ -22,8 +22,9 @@ export const EXPORT_KINDS = [
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 /**
- * The 503 message when Cvent's appointment list can't be read.
- * Every kind but requests uses that list, so the route refuses rather than send a file that looks complete.
+ * The 503 message when a Cvent read a download depends on fails.
+ * The reads are the appointment list, the attendee lookup and the event schedule.
+ * The route refuses rather than send a file that looks complete.
  */
 export const CVENT_UNREADABLE_MESSAGE = "Couldn't read appointments from Cvent. Try again in a minute.";
 

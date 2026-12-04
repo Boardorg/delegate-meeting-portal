@@ -1,5 +1,5 @@
 import { describe, test, expect } from "vitest";
-import { allCventRead, scheduleWasRead } from "./reads";
+import { allCventRead, contextReads, scheduleWasRead } from "./reads";
 
 describe("allCventRead", () => {
     test("AC16: is true when every read succeeded", () => {
@@ -23,5 +23,20 @@ describe("scheduleWasRead", () => {
         expect(scheduleWasRead({})).toBe(true);
         expect(scheduleWasRead({ unread: false })).toBe(true);
         expect(scheduleWasRead({ unread: true })).toBe(false);
+    });
+});
+
+describe("contextReads", () => {
+    test("AC16: reads each flag off the matching data", () => {
+        expect(contextReads({ appointments: [], attendeesRead: true, scheduleData: {} })).toEqual({
+            appointmentsRead: true,
+            attendeesRead: true,
+            scheduleRead: true,
+        });
+        expect(contextReads({ appointments: null, attendeesRead: false, scheduleData: { unread: true } })).toEqual({
+            appointmentsRead: false,
+            attendeesRead: false,
+            scheduleRead: false,
+        });
     });
 });

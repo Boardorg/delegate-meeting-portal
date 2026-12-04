@@ -37,8 +37,13 @@ vi.mock("@/lib/db/client", () => ({
     },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// False makes the loader report a failed Cvent attendee lookup, with the same empty list the pages get.
+let attendeesRead = true;
+
 vi.mock("@/lib/attendees/loader", () => ({
     loadAttendees: (...a: unknown[]) => loadAttendees(...a),
+    loadAttendeesWithStatus: async (...a: unknown[]) =>
+        attendeesRead ? { attendees: await loadAttendees(...a), attendeesRead } : { attendees: [], attendeesRead },
 }));
 vi.mock("@/lib/cvent/mapper", () => ({
     loadEventScheduleData: (...a: unknown[]) => loadEventScheduleData(...a),
@@ -217,6 +222,7 @@ function scheduleWith(kinds: AppointmentTypeKinds | null, slots?: Timeslot[]) {
 }
 
 beforeEach(() => {
+    attendeesRead = true;
     vi.clearAllMocks();
     vi.stubEnv("USE_MOCK", "false");
     dbDelete.mockReturnValue({ where: async () => undefined });
@@ -561,10 +567,21 @@ describe("listSponsorsPage — appointments only in Cvent", () => {
 
     test("AC16: the rows say whether Cvent's appointments were read, for the download", async () => {
         getEventAppointments.mockResolvedValue([]);
-        expect((await listSponsorRows("EVT")).appointmentsRead).toBe(true);
+        expect((await listSponsorRows("EVT")).reads).toEqual({ appointmentsRead: true, attendeesRead: true });
 
         getEventAppointments.mockRejectedValue(new Error("Cvent down"));
-        expect((await listSponsorRows("EVT")).appointmentsRead).toBe(false);
+        expect((await listSponsorRows("EVT")).reads.appointmentsRead).toBe(false);
+    });
+
+    test("AC16: the rows say when Cvent's attendee lookup failed, and the page still loads with no sponsors", async () => {
+        getEventAppointments.mockResolvedValue([]);
+        attendeesRead = false;
+
+        const list = await listSponsorRows("EVT");
+
+        expect(list.reads.attendeesRead).toBe(false);
+        expect(list.rows).toEqual([]);
+        expect((await listSponsorsPage({ eventCode: "EVT" })).total).toBe(0);
     });
 });
 

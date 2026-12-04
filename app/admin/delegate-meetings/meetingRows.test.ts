@@ -133,6 +133,7 @@ function context(): MatchingContext {
     const cventOnly = cventOnlyForDelegates(appointments, attendees, new Set(["appt-pushed"]));
     return {
         attendees,
+        attendeesRead: true,
         scheduleData: {
             timeslots,
             locations: [{ id: "loc", name: "Lounge", capacity: Infinity, parentLocationId: null }],

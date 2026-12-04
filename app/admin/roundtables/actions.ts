@@ -11,6 +11,7 @@ import {
     type RoundtableRow,
     type RoundtableSeatRow,
 } from "@/lib/db/schema";
+import { contextReads, type CventReads } from "@/lib/cvent/reads";
 import { loadMatchingContext, type MatchingContext } from "@/lib/matching/data";
 import { NO_DELEGATES_MESSAGE } from "@/lib/matching/d2d";
 import { buildAnswerScales } from "@/lib/matching/questions";
@@ -74,11 +75,14 @@ export type RoundtablesOverview = {
     cventTables: CventTable[];
     /** Shown before a run when no D2D meetings exist yet. */
     orderWarning: string | null;
+    /** The event's timezone, from the same schedule data as the table times. */
+    timezone: string;
     /**
-     * False when Cvent's appointment list couldn't be read, so some table times and the unassigned list may be wrong.
+     * Which Cvent reads succeeded.
+     * When one fails, some table times and the unassigned list may be wrong.
      * The page shows them anyway. The downloads refuse them.
      */
-    appointmentsRead: boolean;
+    reads: CventReads;
 };
 
 /**
@@ -98,7 +102,7 @@ function unassignedDelegates(ctx: MatchingContext): DelegateBrief[] {
 
 /**
  * Loads an event's roundtables, its unassigned delegates and its delegate_group slots in Cvent.
- * It also says whether Cvent's appointments were read, for the downloads.
+ * It also gives the event's timezone and says which Cvent reads succeeded, for the downloads.
  *
  * @param {string} eventCode - The event.
  * @returns {Promise<RoundtablesOverview>} The list data.
@@ -159,7 +163,8 @@ export async function listRoundtables(eventCode: string): Promise<RoundtablesOve
         unassigned: unassignedDelegates(ctx),
         cventTables,
         orderWarning: roundtableOrderWarning(d2d),
-        appointmentsRead: ctx.appointments !== null,
+        timezone: ctx.scheduleData.timezone,
+        reads: contextReads(ctx),
     };
 }
 

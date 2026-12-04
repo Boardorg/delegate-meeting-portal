@@ -37,7 +37,7 @@ vi.mock("@/lib/db/client", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { getDelegateMeetingDetail, moveD2DMeeting, removeD2DMeeting } from "./actions";
+import { getDelegateMeetingDetail, loadDelegateMeetingDetail, moveD2DMeeting, removeD2DMeeting } from "./actions";
 
 /**
  * Builds a delegate with a completed Networking Profile.
@@ -131,6 +131,7 @@ function context(
 ): MatchingContext {
     return {
         attendees: ["d1", "d2", "d3"].map(delegate),
+        attendeesRead: true,
         scheduleData: {
             timeslots: SLOTS,
             locations: [],
@@ -283,16 +284,43 @@ describe("getDelegateMeetingDetail: roundtable seats", () => {
     });
 });
 
-describe("getDelegateMeetingDetail: Cvent can't be read", () => {
-    test("AC16: says whether Cvent's appointments were read, for the download", async () => {
+describe("loadDelegateMeetingDetail: Cvent can't be read", () => {
+    test("AC16: says every read succeeded when they did", async () => {
         loadMatchingContext.mockResolvedValue(context([], []));
-        expect((await getDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" }))?.appointmentsRead).toBe(true);
 
+        const { reads } = await loadDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" });
+
+        expect(reads).toEqual({ appointmentsRead: true, attendeesRead: true, scheduleRead: true });
+    });
+
+    test("AC16: says whether Cvent's appointments were read, while the page still gets the delegate", async () => {
         loadMatchingContext.mockResolvedValue({ ...context([], []), appointments: null });
-        const detail = await getDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" });
+
+        const { detail, reads } = await loadDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" });
 
         // The page still gets the delegate. The download refuses the rows.
         expect(detail?.delegate.delegateId).toBe("d1");
-        expect(detail?.appointmentsRead).toBe(false);
+        expect(reads.appointmentsRead).toBe(false);
+        expect((await getDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" }))?.delegate.delegateId).toBe("d1");
+    });
+
+    test("AC16: says the event schedule wasn't read when the schedule data is flagged unread", async () => {
+        const ctx = context([], []);
+        loadMatchingContext.mockResolvedValue({ ...ctx, scheduleData: { ...ctx.scheduleData, unread: true } });
+
+        const { reads } = await loadDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" });
+
+        expect(reads.scheduleRead).toBe(false);
+    });
+
+    test("AC16: says the attendee lookup wasn't read, even though the delegate is then unknown", async () => {
+        loadMatchingContext.mockResolvedValue({ ...context([], []), attendees: [], attendeesRead: false });
+
+        const { detail, reads } = await loadDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" });
+
+        // The page still gets null and shows its 404. The download refuses with 503 instead.
+        expect(detail).toBeNull();
+        expect(reads.attendeesRead).toBe(false);
+        expect(await getDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" })).toBeNull();
     });
 });

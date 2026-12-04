@@ -10,7 +10,8 @@ import {
     scheduledMeetings,
     type NewScheduledMeeting,
 } from "@/lib/db/schema";
-import { loadAttendees } from "@/lib/attendees/loader";
+import { loadAttendees, loadAttendeesWithStatus } from "@/lib/attendees/loader";
+import type { CventReads } from "@/lib/cvent/reads";
 import { loadEventScheduleData } from "@/lib/cvent/mapper";
 import { getEventAppointments } from "@/lib/cvent/client";
 import { unpushMeetingRows } from "@/lib/cvent/unpush";
@@ -100,7 +101,7 @@ export async function listSponsorsPage(params: {
     sortDir?: "asc" | "desc";
     page?: number;
 }): Promise<SponsorsPage> {
-    // The page still loads when Cvent's appointments can't be read, so it ignores appointmentsRead.
+    // The page still loads when a Cvent read fails, so it ignores reads.
     let { rows } = await listSponsorRows(params.eventCode);
 
     // Apply search filter if q is provided. Search matches company, case-insensitive.
@@ -143,17 +144,19 @@ export async function listSponsorsPage(params: {
  * The page and the CSV download both build their rows here, so they can't drift apart.
  * A company's scheduled count includes its Cvent appointments that this database has no meeting for.
  * When Cvent's appointments can't be read, the counts leave them out and appointmentsRead is false.
- * The page shows the rows anyway. The download refuses them, since its counts would be short.
+ * When Cvent's attendee lookup fails, there are no rows and attendeesRead is false.
+ * The page shows the rows anyway. The download refuses them, since they would be short.
+ * The list doesn't use the event schedule, so its reads leave that out.
  *
  * @param {string} eventCode - The event to list sponsors for.
- * @returns {Promise<{ rows: SponsorRow[]; appointmentsRead: boolean }>} One row per sponsor company, and whether Cvent's appointments were read.
+ * @returns {Promise<{ rows: SponsorRow[]; reads: Pick<CventReads, "appointmentsRead" | "attendeesRead"> }>} One row per sponsor company, and which Cvent reads succeeded.
  */
 export async function listSponsorRows(
     eventCode: string,
-): Promise<{ rows: SponsorRow[]; appointmentsRead: boolean }> {
+): Promise<{ rows: SponsorRow[]; reads: Pick<CventReads, "appointmentsRead" | "attendeesRead"> }> {
     // Get all attendees, meeting requests, and scheduled meetings for this event in parallel.
-    const [attendees, requestRows, meetingRows, activeAppointments] = await Promise.all([
-        loadAttendees(false, eventCode),
+    const [{ attendees, attendeesRead }, requestRows, meetingRows, activeAppointments] = await Promise.all([
+        loadAttendeesWithStatus(false, eventCode),
         db
             .select({ requesterId: meetingRequests.requesterId })
             .from(meetingRequests)
@@ -238,7 +241,7 @@ export async function listSponsorRows(
     // The page's default order, company A to Z.
     return {
         rows: rows.sort((a, b) => a.company.localeCompare(b.company)),
-        appointmentsRead: activeAppointments !== null,
+        reads: { appointmentsRead: activeAppointments !== null, attendeesRead },
     };
 }
 

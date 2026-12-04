@@ -9,7 +9,7 @@ import {
     type RoundtableSeatRow,
     type ScheduledMeetingRow,
 } from "@/lib/db/schema";
-import { loadAttendees } from "@/lib/attendees/loader";
+import { loadAttendeesWithStatus } from "@/lib/attendees/loader";
 import { loadEventScheduleData, type EventScheduleData } from "@/lib/cvent/mapper";
 import { getEventAppointments, type CventExistingAppointment } from "@/lib/cvent/client";
 import { getEventSettings } from "@/lib/events/settings";
@@ -31,6 +31,11 @@ import {
 /** One event's delegate matching data. */
 export type MatchingContext = {
     attendees: Attendee[];
+    /**
+     * False when Cvent's attendee lookup failed, so attendees is empty.
+     * The pages ignore this. The downloads refuse.
+     */
+    attendeesRead: boolean;
     scheduleData: EventScheduleData;
     settings: MatchingSettings;
     /** Every scheduled_meetings row for the event. */
@@ -80,8 +85,8 @@ export async function loadMatchingSettings(eventCode: string): Promise<MatchingS
  * @returns {Promise<MatchingContext>} The data.
  */
 export async function loadMatchingContext(eventCode: string): Promise<MatchingContext> {
-    const [attendees, scheduleData, settings, rows, roundtableRows, seatRows, appointments] = await Promise.all([
-        loadAttendees(false, eventCode),
+    const [attendeeLoad, scheduleData, settings, rows, roundtableRows, seatRows, appointments] = await Promise.all([
+        loadAttendeesWithStatus(false, eventCode),
         loadEventScheduleData(eventCode),
         loadMatchingSettings(eventCode),
         db.select().from(scheduledMeetings).where(eq(scheduledMeetings.eventCode, eventCode)),
@@ -96,6 +101,8 @@ export async function loadMatchingContext(eventCode: string): Promise<MatchingCo
         }),
     ]);
 
+    const { attendees, attendeesRead } = attendeeLoad;
+
     // Appointments the portal pushed, meetings and roundtables alike, aren't "only in Cvent".
     const knownAppointmentIds = new Set(
         [...rows, ...roundtableRows]
@@ -105,6 +112,7 @@ export async function loadMatchingContext(eventCode: string): Promise<MatchingCo
     const cventOnly = cventOnlyForDelegates(appointments ?? [], attendees, knownAppointmentIds);
     return {
         attendees,
+        attendeesRead,
         scheduleData,
         settings,
         rows,

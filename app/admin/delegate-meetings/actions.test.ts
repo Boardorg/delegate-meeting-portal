@@ -137,6 +137,7 @@ function context(
     const cventOnly = cventOnlyForDelegates([], attendees, new Set());
     return {
         attendees,
+        attendeesRead: true,
         scheduleData: {
             timeslots,
             locations: [],
@@ -382,20 +383,36 @@ describe("listAllD2DMeetingRows", () => {
     });
 });
 
-describe("AC16: the delegate rows say whether Cvent's appointments were read", () => {
-    test("both are read when Cvent's appointment list was read", async () => {
+describe("AC16: the delegate rows say which Cvent reads succeeded", () => {
+    test("both say every read succeeded when they did", async () => {
         loadMatchingContext.mockResolvedValue(context([], []));
 
-        expect((await listDelegateRows("EVT")).appointmentsRead).toBe(true);
-        expect((await listAllD2DMeetingRows("EVT")).appointmentsRead).toBe(true);
+        const all = { appointmentsRead: true, attendeesRead: true, scheduleRead: true };
+        expect((await listDelegateRows("EVT")).reads).toEqual(all);
+        expect((await listAllD2DMeetingRows("EVT")).reads).toEqual(all);
     });
 
-    test("both say so when it couldn't be read, and the page still lists delegates", async () => {
+    test("both say so when Cvent's appointments couldn't be read, and the page still lists delegates", async () => {
         loadMatchingContext.mockResolvedValue({ ...context([], []), appointments: null });
 
-        expect((await listDelegateRows("EVT")).appointmentsRead).toBe(false);
-        expect((await listAllD2DMeetingRows("EVT")).appointmentsRead).toBe(false);
+        expect((await listDelegateRows("EVT")).reads.appointmentsRead).toBe(false);
+        expect((await listAllD2DMeetingRows("EVT")).reads.appointmentsRead).toBe(false);
         expect((await listDelegatesPage({ eventCode: "EVT" })).total).toBe((await listDelegateRows("EVT")).rows.length);
+    });
+
+    test("both say so when Cvent's attendee lookup failed", async () => {
+        loadMatchingContext.mockResolvedValue({ ...context([], []), attendees: [], attendeesRead: false });
+
+        expect((await listDelegateRows("EVT")).reads.attendeesRead).toBe(false);
+        expect((await listAllD2DMeetingRows("EVT")).reads.attendeesRead).toBe(false);
+    });
+
+    test("both say so when the event schedule couldn't be read", async () => {
+        const ctx = context([], []);
+        loadMatchingContext.mockResolvedValue({ ...ctx, scheduleData: { ...ctx.scheduleData, unread: true } });
+
+        expect((await listDelegateRows("EVT")).reads.scheduleRead).toBe(false);
+        expect((await listAllD2DMeetingRows("EVT")).reads.scheduleRead).toBe(false);
     });
 });
 

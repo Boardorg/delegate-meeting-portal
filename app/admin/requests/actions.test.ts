@@ -14,8 +14,13 @@ vi.mock("@/lib/db/client", () => ({
     db: { select: () => ({ from: () => ({ where: async () => REQUESTS }) }) },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// False makes the loader report a failed Cvent attendee lookup, with the same empty list the pages get.
+let attendeesRead = true;
+
 vi.mock("@/lib/attendees/loader", () => ({
     loadAttendees: (...a: unknown[]) => loadAttendees(...a),
+    loadAttendeesWithStatus: async (...a: unknown[]) =>
+        attendeesRead ? { attendees: await loadAttendees(...a), attendeesRead } : { attendees: [], attendeesRead },
 }));
 
 import { listRequestRows, listRequestsPage } from "./actions";
@@ -51,6 +56,7 @@ const SPONSORS = Array.from({ length: 30 }, (_, i) => person(`s${i}`, "sponsor",
 const DELEGATE = person("d1", "delegate", "Dee");
 
 beforeEach(() => {
+    attendeesRead = true;
     vi.clearAllMocks();
     vi.stubEnv("USE_MOCK", "false");
     loadAttendees.mockResolvedValue([...SPONSORS, DELEGATE]);
@@ -67,8 +73,9 @@ beforeEach(() => {
 
 describe("listRequestRows", () => {
     test("AC6: returns every request for the event, sorted by requester name as the page is by default", async () => {
-        const rows = await listRequestRows("EVT");
+        const { rows, reads } = await listRequestRows("EVT");
 
+        expect(reads).toEqual({ attendeesRead: true });
         expect(rows).toHaveLength(30);
         const names = rows.map((r) => r.requesterName);
         expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
@@ -76,7 +83,7 @@ describe("listRequestRows", () => {
     });
 
     test("AC6: the page function returns the same rows a page at a time", async () => {
-        const all = await listRequestRows("EVT");
+        const { rows: all } = await listRequestRows("EVT");
 
         const first = await listRequestsPage({ eventCode: "EVT" });
         const second = await listRequestsPage({ eventCode: "EVT", page: 2 });
@@ -92,5 +99,16 @@ describe("listRequestRows", () => {
         expect(page.rows.every((r) => r.requesterName.startsWith("Company 0"))).toBe(true);
         const ranks = page.rows.map((r) => r.rank);
         expect(ranks).toEqual([...ranks].sort((a, b) => b - a));
+    });
+
+    test("AC16: says when Cvent's attendee lookup failed, while the page still lists the requests by id", async () => {
+        attendeesRead = false;
+
+        const { rows, reads } = await listRequestRows("EVT");
+
+        expect(reads).toEqual({ attendeesRead: false });
+        expect(rows).toHaveLength(30);
+        expect(rows[0].requesterName).toBe(rows[0].requesterId);
+        expect((await listRequestsPage({ eventCode: "EVT" })).total).toBe(30);
     });
 });

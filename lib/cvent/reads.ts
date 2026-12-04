@@ -36,3 +36,21 @@ export function allCventRead(reads: Partial<CventReads>): boolean {
 export function scheduleWasRead(scheduleData: { unread?: boolean }): boolean {
     return !scheduleData.unread;
 }
+
+/**
+ * Reads the three flags off an event's matching data, so they describe the very data the rows were built from.
+ *
+ * @param {{ appointments: unknown[] | null; attendeesRead: boolean; scheduleData: { unread?: boolean } }} ctx - The event's matching data.
+ * @returns {CventReads} Which reads succeeded.
+ */
+export function contextReads(ctx: {
+    appointments: unknown[] | null;
+    attendeesRead: boolean;
+    scheduleData: { unread?: boolean };
+}): CventReads {
+    return {
+        appointmentsRead: ctx.appointments !== null,
+        attendeesRead: ctx.attendeesRead,
+        scheduleRead: scheduleWasRead(ctx.scheduleData),
+    };
+}

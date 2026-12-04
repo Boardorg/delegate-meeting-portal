@@ -151,6 +151,7 @@ describe("listRoundtables", () => {
         ];
         loadMatchingContext.mockResolvedValue({
             attendees: [],
+            attendeesRead: true,
             scheduleData,
             settings: DEFAULT_MATCHING_SETTINGS,
             rows: [],
@@ -187,6 +188,7 @@ describe("listRoundtables", () => {
         };
         loadMatchingContext.mockResolvedValue({
             attendees,
+            attendeesRead: true,
             scheduleData,
             settings: DEFAULT_MATCHING_SETTINGS,
             rows: [],
@@ -204,7 +206,7 @@ describe("listRoundtables", () => {
             { delegateId: "d1", name: "d1", company: "Co d1", email: "one@example.com" },
             { delegateId: "d2", name: "d2", company: "Co d2", email: "two@example.com" },
         ]);
-        expect(overview.appointmentsRead).toBe(true);
+        expect(overview.reads).toEqual({ appointmentsRead: true, attendeesRead: true, scheduleRead: true });
     });
 
     test("AC16: says when Cvent's appointment list couldn't be read, for the downloads", async () => {
@@ -219,6 +221,7 @@ describe("listRoundtables", () => {
         };
         loadMatchingContext.mockResolvedValue({
             attendees: [delegate("d1")],
+            attendeesRead: true,
             scheduleData,
             settings: DEFAULT_MATCHING_SETTINGS,
             rows: [],
@@ -232,9 +235,40 @@ describe("listRoundtables", () => {
 
         const overview = await listRoundtables("EVT");
 
-        expect(overview.appointmentsRead).toBe(false);
+        expect(overview.reads.appointmentsRead).toBe(false);
         // The page still gets its lists.
         expect(overview.unassigned.map((u) => u.delegateId)).toEqual(["d1"]);
+    });
+
+    test("AC16: says when the attendee lookup or the event schedule couldn't be read, with the schedule's own timezone", async () => {
+        const scheduleData: MatchingContext["scheduleData"] = {
+            timeslots: [],
+            locations: [],
+            timeslotById: new Map(),
+            locationById: new Map(),
+            timezone: "UTC",
+            appointmentTypes: [],
+            appointmentTypeKinds: null,
+            unread: true,
+        };
+        loadMatchingContext.mockResolvedValue({
+            attendees: [],
+            attendeesRead: false,
+            scheduleData,
+            settings: DEFAULT_MATCHING_SETTINGS,
+            rows: [],
+            roundtableRows: [],
+            seatRows: [],
+            appointments: [],
+            slotById: new Map(),
+            cventOnly: [],
+            counts: new Map(),
+        } satisfies MatchingContext);
+
+        const overview = await listRoundtables("EVT");
+
+        expect(overview.reads).toEqual({ appointmentsRead: true, attendeesRead: false, scheduleRead: false });
+        expect(overview.timezone).toBe("UTC");
     });
 });
 
@@ -271,6 +305,7 @@ describe("runRoundtablesForEvent", () => {
         const attendees = ["d1", "d2", "d3", "d4", "d5"].map(delegate);
         const ctx: MatchingContext = {
             attendees,
+            attendeesRead: true,
             scheduleData: {
                 timeslots: slots,
                 locations: [],

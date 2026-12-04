@@ -7,7 +7,8 @@ import {
     meetingRequests,
     scheduledMeetings,
 } from "@/lib/db/schema";
-import { loadAttendees } from "@/lib/attendees/loader";
+import { loadAttendees, loadAttendeesWithStatus } from "@/lib/attendees/loader";
+import { scheduleWasRead, type CventReads } from "@/lib/cvent/reads";
 import { sponsorCompaniesByAccountId } from "@/lib/attendees/companies";
 import { loadEventScheduleData } from "@/lib/cvent/mapper";
 import { pushMeetingRows, needsSync, loadStoredSlots } from "@/lib/cvent/push";
@@ -171,26 +172,42 @@ async function boothFilterForSponsor(
  *
  * The company's Cvent appointments that this database has no meeting for are added as read-only "cvent" rows.
  * They count toward the Scheduled number, as they do in a scheduler run.
- * When Cvent's appointments can't be read, those rows are left out and appointmentsRead is false.
+ * When Cvent's appointments can't be read, those rows are left out.
  * That includes Cvent's full appointment list, and then pushed meetings take their time from the event's slots.
- * The page shows the rest anyway. The download refuses them, since they would be incomplete.
+ * The page shows the rest anyway.
  *
  * @param {{ sponsorId: string; eventCode: string }} params
- * @returns {Promise<{ sponsor: SponsorDetail; meetings: MeetingRow[]; timezone: string; appointmentsRead: boolean } | null>}
+ * @returns {Promise<SponsorMeetingDetail | null>}
  */
 export async function getMeetingDetail(params: {
     sponsorId: string;
     eventCode: string;
-}): Promise<{
+}): Promise<SponsorMeetingDetail | null> {
+    return (await loadMeetingDetail(params)).detail;
+}
+
+/** One sponsor company's profile and meetings, as the page shows them. */
+export type SponsorMeetingDetail = {
     sponsor: SponsorDetail;
     meetings: MeetingRow[];
     timezone: string;
-    /** False when Cvent's appointment list couldn't be read. */
-    appointmentsRead: boolean;
-} | null> {
-    const [attendees, meetingRows, requestRows, scheduleData, appointments, activeAppointments] =
+};
+
+/**
+ * Loads the same details as getMeetingDetail, and says which Cvent reads succeeded.
+ * The download refuses when any failed, since the rows would be incomplete.
+ * That includes a null detail, because a failed attendee lookup leaves every sponsor unknown.
+ *
+ * @param {{ sponsorId: string; eventCode: string }} params - The company and event.
+ * @returns {Promise<{ detail: SponsorMeetingDetail | null; reads: CventReads }>} The details or null, and which reads succeeded.
+ */
+export async function loadMeetingDetail(params: {
+    sponsorId: string;
+    eventCode: string;
+}): Promise<{ detail: SponsorMeetingDetail | null; reads: CventReads }> {
+    const [{ attendees, attendeesRead }, meetingRows, requestRows, scheduleData, appointments, activeAppointments] =
         await Promise.all([
-            loadAttendees(false, params.eventCode),
+            loadAttendeesWithStatus(false, params.eventCode),
             db
                 .select()
                 .from(scheduledMeetings)
@@ -232,11 +249,17 @@ export async function getMeetingDetail(params: {
             }),
         ]);
 
+    const reads: CventReads = {
+        appointmentsRead: appointments !== null && activeAppointments !== null,
+        attendeesRead,
+        scheduleRead: scheduleWasRead(scheduleData),
+    };
+
     // sponsorId is a company Account id; resolve the company (all its reps).
     const company = sponsorCompaniesByAccountId(attendees).get(
         params.sponsorId,
     );
-    if (!company) return null;
+    if (!company) return { detail: null, reads };
     // A representative rep supplies the base Attendee fields for SponsorDetail.
     const rep = company.reps[0];
 
@@ -256,26 +279,28 @@ export async function getMeetingDetail(params: {
     );
 
     return {
-        sponsor: {
-            // Base Attendee fields come from a representative rep; company-level
-            // fields (name/company/tier/accountId/reps) are overridden below.
-            ...rep,
-            name: company.name,
-            company: company.name,
-            accountId: company.accountId,
-            reps: company.reps,
-            sponsorTier: company.tier === "diamond" ? "diamond" : "standard",
-            purchased: company.purchasedMeetings,
-            bonus: company.bonusMeetings,
-            maximum: max.maximum,
-            maximumFromTier: max.source === "tier",
-            requestCount: requestRows.length,
-            // Appointments only in Cvent count too, the same as in a scheduler run.
-            scheduledCount: meetingRowCount + cventOnlyCount,
+        detail: {
+            sponsor: {
+                // Base Attendee fields come from a representative rep; company-level
+                // fields (name/company/tier/accountId/reps) are overridden below.
+                ...rep,
+                name: company.name,
+                company: company.name,
+                accountId: company.accountId,
+                reps: company.reps,
+                sponsorTier: company.tier === "diamond" ? "diamond" : "standard",
+                purchased: company.purchasedMeetings,
+                bonus: company.bonusMeetings,
+                maximum: max.maximum,
+                maximumFromTier: max.source === "tier",
+                requestCount: requestRows.length,
+                // Appointments only in Cvent count too, the same as in a scheduler run.
+                scheduledCount: meetingRowCount + cventOnlyCount,
+            },
+            meetings,
+            timezone: scheduleData.timezone,
         },
-        meetings,
-        timezone: scheduleData.timezone,
-        appointmentsRead: appointments !== null && activeAppointments !== null,
+        reads,
     };
 }
 
@@ -284,17 +309,18 @@ export async function getMeetingDetail(params: {
  * The attendees, schedule data and Cvent appointments are loaded once for every company.
  * Each company's rows match its own page, including appointments only in Cvent.
  * Rows are sorted by company and then by start time.
- * When either of Cvent's appointment reads fails, appointmentsRead is false and the download refuses the rows.
+ * When a Cvent read fails, reads says which, and the download refuses the rows.
+ * Either of Cvent's appointment reads failing counts as the appointment list.
  *
  * @param {string} eventCode - The event.
- * @returns {Promise<{ rows: SponsorMeetingRow[]; timezone: string; appointmentsRead: boolean }>} The rows, the event's timezone, and whether Cvent's appointments were read.
+ * @returns {Promise<{ rows: SponsorMeetingRow[]; timezone: string; reads: CventReads }>} The rows, the event's timezone, and which Cvent reads succeeded.
  */
 export async function listAllSponsorMeetingRows(
     eventCode: string,
-): Promise<{ rows: SponsorMeetingRow[]; timezone: string; appointmentsRead: boolean }> {
-    const [attendees, meetingRows, scheduleData, appointments, activeAppointments] =
+): Promise<{ rows: SponsorMeetingRow[]; timezone: string; reads: CventReads }> {
+    const [{ attendees, attendeesRead }, meetingRows, scheduleData, appointments, activeAppointments] =
         await Promise.all([
-            loadAttendees(false, eventCode),
+            loadAttendeesWithStatus(false, eventCode),
             db
                 .select()
                 .from(scheduledMeetings)
@@ -327,7 +353,11 @@ export async function listAllSponsorMeetingRows(
             activeAppointments: activeAppointments ?? [],
         }),
         timezone: scheduleData.timezone,
-        appointmentsRead: appointments !== null && activeAppointments !== null,
+        reads: {
+            appointmentsRead: appointments !== null && activeAppointments !== null,
+            attendeesRead,
+            scheduleRead: scheduleWasRead(scheduleData),
+        },
     };
 }
 

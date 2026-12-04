@@ -64,8 +64,13 @@ vi.mock("@/lib/db/client", () => ({
     },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// False makes the loader report a failed Cvent attendee lookup, with the same empty list the pages get.
+let attendeesRead = true;
+
 vi.mock("@/lib/attendees/loader", () => ({
     loadAttendees: (...a: unknown[]) => loadAttendees(...a),
+    loadAttendeesWithStatus: async (...a: unknown[]) =>
+        attendeesRead ? { attendees: await loadAttendees(...a), attendeesRead } : { attendees: [], attendeesRead },
 }));
 vi.mock("@/lib/cvent/mapper", () => ({
     loadEventScheduleData: (...a: unknown[]) => loadEventScheduleData(...a),
@@ -90,6 +95,7 @@ import {
     editMeeting,
     getMeetingDetail,
     getNewMeetingSlots,
+    loadMeetingDetail,
     getSlotOptions,
     listAllSponsorMeetingRows,
     pushAllForSponsor,
@@ -207,6 +213,7 @@ function lakesideMeeting(timeslotId: string, locationId: string) {
 }
 
 beforeEach(() => {
+    attendeesRead = true;
     vi.clearAllMocks();
     rows = [];
     loadAttendees.mockResolvedValue(ATTENDEES);
@@ -268,21 +275,21 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
         rows = [lakesideMeeting("b3-10", "b3")];
         getEventAppointments.mockRejectedValue(new Error("Cvent down"));
 
-        const detail = await getMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+        const { detail, reads } = await loadMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
 
         expect(detail?.meetings).toHaveLength(1);
         expect(detail?.sponsor.scheduledCount).toBe(1);
         // The page ignores this. The download refuses the rows.
-        expect(detail?.appointmentsRead).toBe(false);
+        expect(reads.appointmentsRead).toBe(false);
     });
 
     test("AC16: a company's detail says Cvent's appointments were read when they were", async () => {
         rows = [lakesideMeeting("b3-10", "b3")];
         getEventAppointments.mockResolvedValue(APPOINTMENTS);
 
-        const detail = await getMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+        const { reads } = await loadMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
 
-        expect(detail?.appointmentsRead).toBe(true);
+        expect(reads).toEqual({ appointmentsRead: true, attendeesRead: true, scheduleRead: true });
     });
 
     test("AC7: the all-sponsors list holds the same rows as the company page, with the company's name and the event's timezone", async () => {
@@ -294,7 +301,7 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
         const all = await listAllSponsorMeetingRows("NALES");
 
         expect(all.timezone).toBe("UTC");
-        expect(all.appointmentsRead).toBe(true);
+        expect(all.reads).toEqual({ appointmentsRead: true, attendeesRead: true, scheduleRead: true });
         expect(all.rows).toEqual(detail?.meetings.map((m) => ({ ...m, sponsorCompany: "acct-lake" })));
     });
 
@@ -305,7 +312,7 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
         const all = await listAllSponsorMeetingRows("NALES");
 
         expect(all.rows.map((m) => m.id)).toEqual(["m1"]);
-        expect(all.appointmentsRead).toBe(false);
+        expect(all.reads.appointmentsRead).toBe(false);
     });
 
     test("AC18: the company page loads with the portal's meetings when getAppointmentsByEvent fails", async () => {
@@ -315,11 +322,12 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
         getAppointmentsByEvent.mockRejectedValue(new Error("Cvent down"));
 
         const detail = await getMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+        const { reads } = await loadMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
 
         // The pushed meeting falls back to its slot's time and location.
         expect(detail?.meetings[0]).toMatchObject({ id: "m1", startTime: "2026-11-10T10:00:00.000Z", location: "Booth 3" });
         expect(detail?.sponsor.name).toBe("acct-lake");
-        expect(detail?.appointmentsRead).toBe(false);
+        expect(reads.appointmentsRead).toBe(false);
     });
 
     test("AC16: the all-sponsors list says appointments weren't read when getAppointmentsByEvent alone fails", async () => {
@@ -329,7 +337,42 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
         const all = await listAllSponsorMeetingRows("NALES");
 
         expect(all.rows.map((m) => m.id)).toEqual(["m1"]);
-        expect(all.appointmentsRead).toBe(false);
+        expect(all.reads.appointmentsRead).toBe(false);
+    });
+
+    test("AC16: a failed attendee lookup is reported, even though the company is then unknown", async () => {
+        rows = [lakesideMeeting("b3-10", "b3")];
+        attendeesRead = false;
+
+        const { detail, reads } = await loadMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+        const all = await listAllSponsorMeetingRows("NALES");
+
+        // The page still gets null and shows its 404. The download refuses with 503 instead.
+        expect(detail).toBeNull();
+        expect(reads.attendeesRead).toBe(false);
+        expect(await getMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" })).toBeNull();
+        expect(all.reads.attendeesRead).toBe(false);
+    });
+
+    test("AC16: a schedule flagged unread is reported, from the same schedule data the rows used", async () => {
+        rows = [lakesideMeeting("b3-10", "b3")];
+        loadEventScheduleData.mockResolvedValue({
+            timeslots: [],
+            locations: [],
+            timeslotById: new Map(),
+            locationById: new Map(),
+            timezone: "UTC",
+            unread: true,
+        });
+
+        const { detail, reads } = await loadMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+        const all = await listAllSponsorMeetingRows("NALES");
+
+        // The page still loads, with no times.
+        expect(detail?.meetings[0].startTime).toBeNull();
+        expect(reads.scheduleRead).toBe(false);
+        expect(all.reads.scheduleRead).toBe(false);
+        expect(loadEventScheduleData).toHaveBeenCalledTimes(2);
     });
 });
 

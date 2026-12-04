@@ -1,19 +1,21 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
+import type { CventReads } from "@/lib/cvent/reads";
 
 // ---------------------------------------------------------------------------
 // The admin download route. The role check, the active event and every row function are mocked.
+// route.reads.test.ts runs the real row functions instead, with Cvent mocked.
 // ---------------------------------------------------------------------------
 
 const isAdminViewer = vi.fn();
 const getActiveEventCode = vi.fn();
 const listRequestRows = vi.fn();
 const listSponsorRows = vi.fn();
-const getMeetingDetail = vi.fn();
+const loadMeetingDetail = vi.fn();
 const listAllSponsorMeetingRows = vi.fn();
 const listDelegateRows = vi.fn();
 const listAllD2DMeetingRows = vi.fn();
-const getDelegateMeetingDetail = vi.fn();
+const loadDelegateMeetingDetail = vi.fn();
 const listRoundtables = vi.fn();
 const loadEventScheduleData = vi.fn();
 
@@ -24,7 +26,7 @@ vi.mock("@/lib/admin/globalState", () => ({
 vi.mock("@/app/admin/requests/actions", () => ({ listRequestRows: (e: string) => listRequestRows(e) }));
 vi.mock("@/app/admin/meetings/actions", () => ({ listSponsorRows: (e: string) => listSponsorRows(e) }));
 vi.mock("@/app/admin/meetings/[sponsorId]/actions", () => ({
-    getMeetingDetail: (p: unknown) => getMeetingDetail(p),
+    loadMeetingDetail: (p: unknown) => loadMeetingDetail(p),
     listAllSponsorMeetingRows: (e: string) => listAllSponsorMeetingRows(e),
 }));
 vi.mock("@/app/admin/delegate-meetings/actions", () => ({
@@ -32,7 +34,7 @@ vi.mock("@/app/admin/delegate-meetings/actions", () => ({
     listAllD2DMeetingRows: (e: string) => listAllD2DMeetingRows(e),
 }));
 vi.mock("@/app/admin/delegate-meetings/[delegateId]/actions", () => ({
-    getDelegateMeetingDetail: (p: unknown) => getDelegateMeetingDetail(p),
+    loadDelegateMeetingDetail: (p: unknown) => loadDelegateMeetingDetail(p),
 }));
 vi.mock("@/app/admin/roundtables/actions", () => ({ listRoundtables: (e: string) => listRoundtables(e) }));
 vi.mock("@/lib/cvent/mapper", () => ({ loadEventScheduleData: (e: string) => loadEventScheduleData(e) }));
@@ -59,8 +61,14 @@ async function download(kind: string, query = ""): Promise<Response> {
  */
 async function lines(res: Response): Promise<string[]> {
     const text = await res.text();
-    return text.replace(/^\uFEFF/, "").replace(/\r\n$/, "").split("\r\n");
+    return text.replace(/^﻿/, "").replace(/\r\n$/, "").split("\r\n");
 }
+
+/** Every Cvent read succeeded. */
+const ALL_READ: CventReads = { appointmentsRead: true, attendeesRead: true, scheduleRead: true };
+
+/** The exact message decision 9 gives. */
+const MESSAGE = "Couldn't read appointments from Cvent. Try again in a minute.";
 
 /** A meeting row for a sponsor or delegate page. */
 const MEETING = {
@@ -82,13 +90,59 @@ const MEETING = {
     cventAppointmentId: null,
 };
 
+/** A request row. */
+const REQUEST = {
+    id: 1,
+    requesterId: "acct-1",
+    targetId: "d1",
+    requesterName: "Acme",
+    requesterCompany: "Acme",
+    targetName: "Dee",
+    targetCompany: "Globex",
+    requesterCancelled: false,
+    targetCancelled: false,
+    rank: 5,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+};
+
+/**
+ * Makes every mocked loader return one row, with the given reads.
+ * Each loader only reports the reads it depends on, as the real ones do.
+ *
+ * @param {CventReads} reads - Which reads succeeded.
+ */
+function loadersWith(reads: CventReads): void {
+    const { appointmentsRead, attendeesRead, scheduleRead } = reads;
+    listRequestRows.mockResolvedValue({ rows: [REQUEST], reads: { attendeesRead } });
+    loadEventScheduleData.mockResolvedValue({ timezone: "UTC", ...(scheduleRead ? {} : { unread: true }) });
+    listSponsorRows.mockResolvedValue({ rows: [], reads: { appointmentsRead, attendeesRead } });
+    listAllSponsorMeetingRows.mockResolvedValue({ rows: [{ ...MEETING, sponsorCompany: "Acme" }], timezone: "UTC", reads });
+    loadMeetingDetail.mockResolvedValue({
+        detail: { sponsor: { name: "Acme" }, meetings: [MEETING], timezone: "UTC" },
+        reads,
+    });
+    listDelegateRows.mockResolvedValue({ rows: [], reads });
+    listAllD2DMeetingRows.mockResolvedValue({ rows: [], timezone: "UTC", reads });
+    loadDelegateMeetingDetail.mockResolvedValue({
+        detail: { delegate: { name: "Dee" }, meetings: [], timezone: "UTC" },
+        reads,
+    });
+    listRoundtables.mockResolvedValue({
+        rows: [],
+        unassigned: [{ delegateId: "d1", name: "Dee", company: "Globex", email: "dee@example.com" }],
+        timezone: "UTC",
+        reads,
+    });
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-04T12:00:00Z"));
     isAdminViewer.mockResolvedValue(true);
     getActiveEventCode.mockResolvedValue("NALES26");
-    loadEventScheduleData.mockResolvedValue({ timezone: "UTC" });
+    loadersWith(ALL_READ);
 });
 
 afterEach(() => {
@@ -129,47 +183,30 @@ describe("refusals", () => {
     test("AC10: delegate-meetings with no delegateId gets 404", async () => {
         const res = await download("delegate-meetings");
         expect(res.status).toBe(404);
-        expect(getDelegateMeetingDetail).not.toHaveBeenCalled();
+        expect(loadDelegateMeetingDetail).not.toHaveBeenCalled();
     });
 
     test("AC10: an unknown sponsor gets 404", async () => {
-        getMeetingDetail.mockResolvedValue(null);
+        loadMeetingDetail.mockResolvedValue({ detail: null, reads: ALL_READ });
 
         const res = await download("sponsor-meetings", "sponsorId=acct-nope");
 
         expect(res.status).toBe(404);
-        expect(getMeetingDetail).toHaveBeenCalledWith({ sponsorId: "acct-nope", eventCode: "NALES26" });
+        expect(loadMeetingDetail).toHaveBeenCalledWith({ sponsorId: "acct-nope", eventCode: "NALES26" });
     });
 
     test("AC10: an unknown delegate gets 404", async () => {
-        getDelegateMeetingDetail.mockResolvedValue(null);
+        loadDelegateMeetingDetail.mockResolvedValue({ detail: null, reads: ALL_READ });
 
         const res = await download("delegate-meetings", "delegateId=d-nope");
 
         expect(res.status).toBe(404);
-        expect(getDelegateMeetingDetail).toHaveBeenCalledWith({ delegateId: "d-nope", eventCode: "NALES26" });
+        expect(loadDelegateMeetingDetail).toHaveBeenCalledWith({ delegateId: "d-nope", eventCode: "NALES26" });
     });
 });
 
 describe("downloads", () => {
     test("AC11: returns the CSV with the content type, no-store and attachment headers", async () => {
-        listRequestRows.mockResolvedValue([
-            {
-                id: 1,
-                requesterId: "acct-1",
-                targetId: "d1",
-                requesterName: "Acme",
-                requesterCompany: "Acme",
-                targetName: "Dee",
-                targetCompany: "Globex",
-                requesterCancelled: false,
-                targetCancelled: false,
-                rank: 5,
-                createdAt: new Date(0),
-                updatedAt: new Date(0),
-            },
-        ]);
-
         const res = await download("requests");
 
         expect(res.status).toBe(200);
@@ -184,22 +221,16 @@ describe("downloads", () => {
 
     test("AC13: the requests download writes Created and Updated in the event's timezone", async () => {
         loadEventScheduleData.mockResolvedValue({ timezone: "America/Chicago" });
-        listRequestRows.mockResolvedValue([
-            {
-                id: 1,
-                requesterId: "acct-1",
-                targetId: "d1",
-                requesterName: "Acme",
-                requesterCompany: "Acme",
-                targetName: "Dee",
-                targetCompany: "Globex",
-                requesterCancelled: false,
-                targetCancelled: false,
-                rank: 5,
-                createdAt: new Date("2026-01-01T12:00:00Z"),
-                updatedAt: new Date("2026-01-02T12:00:00Z"),
-            },
-        ]);
+        listRequestRows.mockResolvedValue({
+            rows: [
+                {
+                    ...REQUEST,
+                    createdAt: new Date("2026-01-01T12:00:00Z"),
+                    updatedAt: new Date("2026-01-02T12:00:00Z"),
+                },
+            ],
+            reads: { attendeesRead: true },
+        });
 
         const csv = await lines(await download("requests"));
 
@@ -209,7 +240,10 @@ describe("downloads", () => {
     });
 
     test("AC11: one company's download names the company in the file and fills Sponsor Company", async () => {
-        getMeetingDetail.mockResolvedValue({ sponsor: { name: "Acme, Inc." }, meetings: [MEETING], timezone: "UTC", appointmentsRead: true });
+        loadMeetingDetail.mockResolvedValue({
+            detail: { sponsor: { name: "Acme, Inc." }, meetings: [MEETING], timezone: "UTC" },
+            reads: ALL_READ,
+        });
 
         const res = await download("sponsor-meetings", "sponsorId=acct-1");
 
@@ -221,17 +255,18 @@ describe("downloads", () => {
     });
 
     test("AC11: All scheduled uses every sponsor's rows, with no name in the file", async () => {
-        listAllSponsorMeetingRows.mockResolvedValue({ rows: [{ ...MEETING, sponsorCompany: "Acme" }], timezone: "UTC", appointmentsRead: true });
-
         const res = await download("sponsor-meetings");
 
-        expect(getMeetingDetail).not.toHaveBeenCalled();
+        expect(loadMeetingDetail).not.toHaveBeenCalled();
         expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="NALES26-sponsor-meetings-2026-12-04.csv"');
         expect(await lines(res)).toHaveLength(2);
     });
 
     test("AC11: one delegate's download names the delegate in the file", async () => {
-        getDelegateMeetingDetail.mockResolvedValue({ delegate: { name: "Zoë O'Brien" }, meetings: [], timezone: "UTC", appointmentsRead: true });
+        loadDelegateMeetingDetail.mockResolvedValue({
+            detail: { delegate: { name: "Zoë O'Brien" }, meetings: [], timezone: "UTC" },
+            reads: ALL_READ,
+        });
 
         const res = await download("delegate-meetings", "delegateId=d1");
 
@@ -242,12 +277,6 @@ describe("downloads", () => {
     });
 
     test("each other kind reads its rows for the active event", async () => {
-        listSponsorRows.mockResolvedValue({ rows: [], appointmentsRead: true });
-        listDelegateRows.mockResolvedValue({ rows: [], appointmentsRead: true });
-        listAllD2DMeetingRows.mockResolvedValue({ rows: [], timezone: "UTC", appointmentsRead: true });
-        listRoundtables.mockResolvedValue({ rows: [], unassigned: [{ delegateId: "d1", name: "Dee", company: "Globex", email: "dee@example.com" }], appointmentsRead: true });
-        loadEventScheduleData.mockResolvedValue({ timezone: "UTC" });
-
         for (const kind of ["sponsors", "delegates", "d2d-meetings", "roundtables"]) {
             const res = await download(kind);
             expect(res.status).toBe(200);
@@ -261,61 +290,117 @@ describe("downloads", () => {
         expect(listAllD2DMeetingRows).toHaveBeenCalledWith("NALES26");
         expect(listRoundtables).toHaveBeenCalledWith("NALES26");
     });
+
+    test("AC13: the roundtables download uses the timezone from the same schedule data as its rows", async () => {
+        listRoundtables.mockResolvedValue({
+            rows: [
+                {
+                    id: "rt1",
+                    location: "Table 1",
+                    day: 1,
+                    startTime: "2026-01-20T15:00:00.000Z",
+                    themeTitle: "Leadership",
+                    seated: 1,
+                    seats: 8,
+                    alternates: 0,
+                    summary: "",
+                    short: false,
+                    weak: false,
+                    syncStatus: "not_pushed",
+                },
+            ],
+            unassigned: [],
+            timezone: "America/Chicago",
+            reads: ALL_READ,
+        });
+
+        const csv = await lines(await download("roundtables"));
+
+        // 15:00 UTC is 9:00 AM in Chicago.
+        expect(csv[1]).toMatch(/9:00\sAM/);
+        expect(loadEventScheduleData).not.toHaveBeenCalled();
+    });
 });
 
-describe("when Cvent's appointment list can't be read", () => {
-    /** The exact message decision 9 gives. */
-    const MESSAGE = "Couldn't read appointments from Cvent. Try again in a minute.";
+/** Every download, with the query it needs. */
+const EVERY_DOWNLOAD: Array<[string, string]> = [
+    ["requests", ""],
+    ["sponsors", ""],
+    ["sponsor-meetings", ""],
+    ["sponsor-meetings", "sponsorId=acct-1"],
+    ["delegates", ""],
+    ["d2d-meetings", ""],
+    ["delegate-meetings", "delegateId=d1"],
+    ["roundtables", ""],
+    ["roundtables-unassigned", ""],
+];
 
-    beforeEach(() => {
-        // Every loader has rows, but says Cvent's appointments weren't read.
-        listSponsorRows.mockResolvedValue({ rows: [], appointmentsRead: false });
-        listAllSponsorMeetingRows.mockResolvedValue({ rows: [{ ...MEETING, sponsorCompany: "Acme" }], timezone: "UTC", appointmentsRead: false });
-        getMeetingDetail.mockResolvedValue({ sponsor: { name: "Acme" }, meetings: [MEETING], timezone: "UTC", appointmentsRead: false });
-        listDelegateRows.mockResolvedValue({ rows: [], appointmentsRead: false });
-        listAllD2DMeetingRows.mockResolvedValue({ rows: [], timezone: "UTC", appointmentsRead: false });
-        getDelegateMeetingDetail.mockResolvedValue({ delegate: { name: "Dee" }, meetings: [], timezone: "UTC", appointmentsRead: false });
-        listRoundtables.mockResolvedValue({
-            rows: [],
-            unassigned: [{ delegateId: "d1", name: "Dee", company: "Globex", email: "dee@example.com" }],
-            appointmentsRead: false,
+/**
+ * Checks that a response is decision 9's 503, with the message and no file.
+ *
+ * @param {Response} res - The response.
+ */
+async function expectRefused(res: Response): Promise<void> {
+    expect(res.status).toBe(503);
+    expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("Content-Disposition")).toBeNull();
+    expect(await res.text()).toBe(MESSAGE);
+}
+
+// Each read, and the downloads that don't depend on it.
+// Requests don't use the appointment list. The sponsors list doesn't use the event schedule.
+const READS: Array<[keyof CventReads, string[]]> = [
+    ["appointmentsRead", ["requests"]],
+    ["attendeesRead", []],
+    ["scheduleRead", ["sponsors"]],
+];
+
+for (const [read, independent] of READS) {
+    describe(`when only ${read} fails`, () => {
+        beforeEach(() => {
+            loadersWith({ ...ALL_READ, [read]: false });
         });
+
+        for (const [kind, query] of EVERY_DOWNLOAD) {
+            const label = `${kind}${query ? `?${query}` : ""}`;
+            if (independent.includes(kind)) {
+                test(`AC16: ${label} still downloads, since it doesn't depend on that read`, async () => {
+                    const res = await download(kind, query);
+
+                    expect(res.status).toBe(200);
+                    expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+                });
+            } else {
+                test(`AC16: ${label} returns 503 with the message and no file`, async () => {
+                    await expectRefused(await download(kind, query));
+                });
+            }
+        }
+    });
+}
+
+describe("the order of the checks", () => {
+    test("AC16: an unknown sponsor or delegate is 503, not 404, when the attendee lookup failed", async () => {
+        const reads = { ...ALL_READ, attendeesRead: false };
+        loadMeetingDetail.mockResolvedValue({ detail: null, reads });
+        loadDelegateMeetingDetail.mockResolvedValue({ detail: null, reads });
+
+        await expectRefused(await download("sponsor-meetings", "sponsorId=acct-1"));
+        await expectRefused(await download("delegate-meetings", "delegateId=d1"));
     });
 
-    const REFUSED: Array<[string, string]> = [
-        ["sponsors", ""],
-        ["sponsor-meetings", ""],
-        ["sponsor-meetings", "sponsorId=acct-1"],
-        ["delegates", ""],
-        ["d2d-meetings", ""],
-        ["delegate-meetings", "delegateId=d1"],
-        ["roundtables", ""],
-        ["roundtables-unassigned", ""],
-    ];
+    test("AC16: an unknown sponsor or delegate is 503 when any other read failed too", async () => {
+        const reads = { ...ALL_READ, appointmentsRead: false };
+        loadMeetingDetail.mockResolvedValue({ detail: null, reads });
+        loadDelegateMeetingDetail.mockResolvedValue({ detail: null, reads });
 
-    for (const [kind, query] of REFUSED) {
-        test(`AC16: ${kind}${query ? `?${query}` : ""} returns 503 with the message and no file`, async () => {
-            const res = await download(kind, query);
-
-            expect(res.status).toBe(503);
-            expect(res.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
-            expect(res.headers.get("Content-Disposition")).toBeNull();
-            expect(await res.text()).toBe(MESSAGE);
-        });
-    }
-
-    test("AC16: requests still downloads, since it doesn't use Cvent's appointment list", async () => {
-        listRequestRows.mockResolvedValue([]);
-
-        const res = await download("requests");
-
-        expect(res.status).toBe(200);
-        expect(res.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
+        await expectRefused(await download("sponsor-meetings", "sponsorId=nope"));
+        await expectRefused(await download("delegate-meetings", "delegateId=nope"));
     });
 
-    test("AC16: an unknown sponsor or delegate is still 404", async () => {
-        getMeetingDetail.mockResolvedValue(null);
-        getDelegateMeetingDetail.mockResolvedValue(null);
+    test("AC10: an unknown sponsor or delegate is still 404 when every read succeeded", async () => {
+        loadMeetingDetail.mockResolvedValue({ detail: null, reads: ALL_READ });
+        loadDelegateMeetingDetail.mockResolvedValue({ detail: null, reads: ALL_READ });
 
         expect((await download("sponsor-meetings", "sponsorId=nope")).status).toBe(404);
         expect((await download("delegate-meetings", "delegateId=nope")).status).toBe(404);

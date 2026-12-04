@@ -117,6 +117,7 @@ function seat(delegateId: string, id: number): RoundtableSeatRow {
 function context(attendees: Attendee[]): MatchingContext {
     return {
         attendees,
+        attendeesRead: true,
         scheduleData: {
             timeslots: [SLOT],
             locations: [],

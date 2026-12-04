@@ -41,7 +41,8 @@ const OVERVIEW: RoundtablesOverview = {
     ],
     cventTables: [],
     orderWarning: null,
-    appointmentsRead: true,
+    timezone: "UTC",
+    reads: { appointmentsRead: true, attendeesRead: true, scheduleRead: true },
 };
 
 /**

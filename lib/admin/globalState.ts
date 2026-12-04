@@ -66,3 +66,24 @@ export const getAdminState = cache(async (): Promise<AdminState> => {
 export async function getActiveEventCode(): Promise<string | null> {
     return (await getAdminState()).activeEventCode;
 }
+
+/**
+ * Whether the current viewer may use the admin area.
+ * The admin layout and the admin download route both check it.
+ * Route handlers don't run inside the layout, so the route can't rely on the layout's check.
+ *
+ * @returns {Promise<boolean>} True for an admin, or for anyone when login is turned off.
+ */
+export async function isAdminViewer(): Promise<boolean> {
+    // proxy.ts already enforces "must be logged in" — this is the role check.
+    // A missing user row means the phone-only session has no admin grant, so
+    // they get the same treatment as a logged-in non-admin: redirect home.
+    //
+    // NEXT_PUBLIC_DISABLE_LOGIN_AUTHENTICATION mirrors the proxy's bypass:
+    // when it's "true" (local dev / preview environments) we skip the role
+    // check too, so the admin area is reachable without any users-table row.
+    const authDisabled =
+        process.env.NEXT_PUBLIC_DISABLE_LOGIN_AUTHENTICATION === "true";
+    const { user } = await getAdminState();
+    return authDisabled || (!!user && user.role === "admin");
+}

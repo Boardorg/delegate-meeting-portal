@@ -2,6 +2,7 @@ import { getActiveEventCode } from "@/lib/admin/globalState";
 import { loadEventScheduleData } from "@/lib/cvent/mapper";
 import { listRoundtables, type RoundtablesOverview } from "./actions";
 import RoundtablesTable from "./RoundtablesTable";
+import DownloadMenu from "@/app/admin/_components/DownloadMenu";
 
 // ---------------------------------------------------------------------------
 // /admin/roundtables: the roundtable list for the selected event.
@@ -21,5 +22,10 @@ export default async function RoundtablesPage() {
     const [data, schedule] = selectedEvent
         ? await Promise.all([listRoundtables(selectedEvent), loadEventScheduleData(selectedEvent)])
         : [EMPTY, null];
-    return <RoundtablesTable selectedEvent={selectedEvent} data={data} timezone={schedule?.timezone ?? "UTC"} />;
+    return (
+        <>
+            <RoundtablesTable selectedEvent={selectedEvent} data={data} timezone={schedule?.timezone ?? "UTC"} />
+            <DownloadMenu options={[{ label: "Download", kind: "roundtables" }]} disabled={!selectedEvent} />
+        </>
+    );
 }

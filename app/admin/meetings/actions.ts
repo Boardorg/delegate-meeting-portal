@@ -90,7 +90,7 @@ export type SponsorsPage = Page<SponsorRow>;
  * with their request and scheduled meeting counts attached.
  * A company's scheduled count includes its Cvent appointments that this database has no meeting for.
  *
- * @param {{ eventCode: string; q?: string; sortField?: SponsorSortField; sortDir?: "asc" | "desc"; page?: number }} params
+ * @param {{ eventCode: string; q?: string; sortField?: SponsorSortField; sortDir?: "asc" | "desc"; page?: number; pageSize?: number }} params
  * @returns {Promise<SponsorsPage>} The page of sponsor rows plus totals.
  */
 export async function listSponsorsPage(params: {
@@ -99,6 +99,7 @@ export async function listSponsorsPage(params: {
     sortField?: SponsorSortField;
     sortDir?: "asc" | "desc";
     page?: number;
+    pageSize?: number;
 }): Promise<SponsorsPage> {
     // Get all attendees, meeting requests, and scheduled meetings for this event in parallel.
     const [attendees, requestRows, meetingRows, activeAppointments] = await Promise.all([

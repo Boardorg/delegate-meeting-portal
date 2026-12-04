@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import jsforce, { Connection, type Record as SfRecord } from "jsforce";
 import { getEventSettings } from "@/lib/events/settings";
+import { fetchAllRecords } from "@/lib/salesforce/queryAll";
 import type { AttendeeRecordSF, CachedAuth } from "@/types";
 
 // ---------------------------------------------------------------------------
@@ -180,8 +181,13 @@ export async function query<T extends SfRecord = SfRecord>(
 ): Promise<T[]> {
     return withConnection(async (conn) => {
         // jsforce returns `{ records, totalSize, done, ... }`; we only need the rows.
-        const res = await conn.query<T>(soql);
-        return res.records;
+        // A large result comes in batches, so every batch is fetched, not just the first.
+        // The delegate query's long text fields cut a batch to 250 rows.
+        const first = await conn.query<T>(soql);
+        return fetchAllRecords(
+            first,
+            async (nextRecordsUrl) => await conn.queryMore<T>(nextRecordsUrl),
+        );
     });
 }
 

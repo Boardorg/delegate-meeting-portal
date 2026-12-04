@@ -30,6 +30,7 @@ import {
 } from "./actions";
 import type { D2DReport } from "@/lib/matching/d2dReport";
 import type { SyncReport } from "@/lib/cvent/syncReport";
+import { DELEGATE_EXCLUSION_LABEL } from "@/lib/admin/labels";
 
 // ---------------------------------------------------------------------------
 // DelegatesTable: the delegate list for /admin/delegate-meetings.
@@ -389,7 +390,7 @@ function DelegateTableRow({ row, onView }: { row: DelegateRow; onView: () => voi
                 <div className="adm-party-name">{row.name}</div>
                 {row.exclusion && (
                     <div className="adm-chip-mt">
-                        <span className="adm-chip adm-chip-cancelled">{EXCLUSION_LABEL[row.exclusion]}</span>
+                        <span className="adm-chip adm-chip-cancelled">{DELEGATE_EXCLUSION_LABEL[row.exclusion]}</span>
                     </div>
                 )}
             </td>
@@ -404,14 +405,6 @@ function DelegateTableRow({ row, onView }: { row: DelegateRow; onView: () => voi
         </tr>
     );
 }
-
-/** Plain words for why a delegate can't be matched. */
-const EXCLUSION_LABEL: Record<NonNullable<DelegateRow["exclusion"]>, string> = {
-    conference_only: "Conference only",
-    incomplete_profile: "Profile not complete",
-    cancelled: "Not registered in Cvent",
-    seated_at_roundtable: "Seated at a roundtable",
-};
 
 /**
  * A delegate's D2D meetings by sync state, as chips.

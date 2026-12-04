@@ -334,7 +334,7 @@ describe("listDelegateRows", () => {
     test("AC6: returns every delegate row for the event, sorted by name as the page is by default", async () => {
         loadMatchingContext.mockResolvedValue(thirtyDelegates());
 
-        const rows = await listDelegateRows("EVT");
+        const { rows } = await listDelegateRows("EVT");
 
         expect(rows).toHaveLength(30);
         const names = rows.map((r) => r.name);
@@ -343,7 +343,7 @@ describe("listDelegateRows", () => {
 
     test("AC6: the page function returns the same rows a page at a time", async () => {
         loadMatchingContext.mockResolvedValue(thirtyDelegates());
-        const all = await listDelegateRows("EVT");
+        const all = (await listDelegateRows("EVT")).rows;
 
         const first = await listDelegatesPage({ eventCode: "EVT" });
         const second = await listDelegatesPage({ eventCode: "EVT", page: 2 });
@@ -379,6 +379,23 @@ describe("listAllD2DMeetingRows", () => {
 
         expect(result.timezone).toBe("UTC");
         expect(result.rows.map((r) => [r.id, r.delegateAName, r.delegateBName])).toEqual([["a", "d1", "d2"]]);
+    });
+});
+
+describe("AC16: the delegate rows say whether Cvent's appointments were read", () => {
+    test("both are read when Cvent's appointment list was read", async () => {
+        loadMatchingContext.mockResolvedValue(context([], []));
+
+        expect((await listDelegateRows("EVT")).appointmentsRead).toBe(true);
+        expect((await listAllD2DMeetingRows("EVT")).appointmentsRead).toBe(true);
+    });
+
+    test("both say so when it couldn't be read, and the page still lists delegates", async () => {
+        loadMatchingContext.mockResolvedValue({ ...context([], []), appointments: null });
+
+        expect((await listDelegateRows("EVT")).appointmentsRead).toBe(false);
+        expect((await listAllD2DMeetingRows("EVT")).appointmentsRead).toBe(false);
+        expect((await listDelegatesPage({ eventCode: "EVT" })).total).toBe((await listDelegateRows("EVT")).rows.length);
     });
 });
 

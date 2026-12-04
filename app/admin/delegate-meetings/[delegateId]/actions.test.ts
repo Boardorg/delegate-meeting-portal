@@ -282,3 +282,17 @@ describe("getDelegateMeetingDetail: roundtable seats", () => {
         expect(free?.delegate.exclusion).toBeNull();
     });
 });
+
+describe("getDelegateMeetingDetail: Cvent can't be read", () => {
+    test("AC16: says whether Cvent's appointments were read, for the download", async () => {
+        loadMatchingContext.mockResolvedValue(context([], []));
+        expect((await getDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" }))?.appointmentsRead).toBe(true);
+
+        loadMatchingContext.mockResolvedValue({ ...context([], []), appointments: null });
+        const detail = await getDelegateMeetingDetail({ delegateId: "d1", eventCode: "EVT" });
+
+        // The page still gets the delegate. The download refuses the rows.
+        expect(detail?.delegate.delegateId).toBe("d1");
+        expect(detail?.appointmentsRead).toBe(false);
+    });
+});

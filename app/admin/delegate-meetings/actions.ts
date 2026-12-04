@@ -121,7 +121,8 @@ export async function listDelegatesPage(params: {
     sortDir?: "asc" | "desc";
     page?: number;
 }): Promise<DelegatesPage> {
-    let rows = await listDelegateRows(params.eventCode);
+    // The page still loads when Cvent's appointments can't be read, so it ignores appointmentsRead.
+    let { rows } = await listDelegateRows(params.eventCode);
 
     // Search matches the name or company, case-insensitive.
     const q = (params.q ?? "").trim().toLowerCase();
@@ -152,11 +153,15 @@ export async function listDelegatesPage(params: {
  * Returns every delegate row for an event, in the page's default order (name, A to Z).
  * The list has every delegate who can be matched for D2D, plus anyone else who already has a D2D meeting.
  * The page and the CSV download both build their rows here, so they can't drift apart.
+ * When Cvent's appointments can't be read, the counts leave them out and appointmentsRead is false.
+ * The page shows the rows anyway. The download refuses them, since its counts would be short.
  *
  * @param {string} eventCode - The event.
- * @returns {Promise<DelegateRow[]>} Every row.
+ * @returns {Promise<{ rows: DelegateRow[]; appointmentsRead: boolean }>} Every row, and whether Cvent's appointments were read.
  */
-export async function listDelegateRows(eventCode: string): Promise<DelegateRow[]> {
+export async function listDelegateRows(
+    eventCode: string,
+): Promise<{ rows: DelegateRow[]; appointmentsRead: boolean }> {
     const ctx = await loadMatchingContext(eventCode);
 
     const ids = new Set<string>();
@@ -165,24 +170,30 @@ export async function listDelegateRows(eventCode: string): Promise<DelegateRow[]
     }
     for (const [id, c] of ctx.counts) if (c.d2d > 0) ids.add(id);
 
-    return [...ids]
+    const rows = [...ids]
         .map((id) => delegateRow(ctx, id))
         .filter((r): r is DelegateRow => !!r)
         .sort((a, b) => a.name.localeCompare(b.name));
+    return { rows, appointmentsRead: ctx.appointments !== null };
 }
 
 /**
  * Loads every D2D meeting for an event, for the "All scheduled" download.
  * Each meeting appears once, including D2D appointments only in Cvent.
+ * When Cvent's appointments can't be read, appointmentsRead is false and the download refuses the rows.
  *
  * @param {string} eventCode - The event.
- * @returns {Promise<{ rows: D2DMeetingRow[]; timezone: string }>} The rows and the event's timezone.
+ * @returns {Promise<{ rows: D2DMeetingRow[]; timezone: string; appointmentsRead: boolean }>} The rows, the event's timezone, and whether Cvent's appointments were read.
  */
 export async function listAllD2DMeetingRows(
     eventCode: string,
-): Promise<{ rows: D2DMeetingRow[]; timezone: string }> {
+): Promise<{ rows: D2DMeetingRow[]; timezone: string; appointmentsRead: boolean }> {
     const ctx = await loadMatchingContext(eventCode);
-    return { rows: buildAllD2DMeetingRows(ctx), timezone: ctx.scheduleData.timezone };
+    return {
+        rows: buildAllD2DMeetingRows(ctx),
+        timezone: ctx.scheduleData.timezone,
+        appointmentsRead: ctx.appointments !== null,
+    };
 }
 
 /**

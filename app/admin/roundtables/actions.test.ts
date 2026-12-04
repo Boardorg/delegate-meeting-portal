@@ -204,6 +204,37 @@ describe("listRoundtables", () => {
             { delegateId: "d1", name: "d1", company: "Co d1", email: "one@example.com" },
             { delegateId: "d2", name: "d2", company: "Co d2", email: "two@example.com" },
         ]);
+        expect(overview.appointmentsRead).toBe(true);
+    });
+
+    test("AC16: says when Cvent's appointment list couldn't be read, for the downloads", async () => {
+        const scheduleData: MatchingContext["scheduleData"] = {
+            timeslots: [],
+            locations: [],
+            timeslotById: new Map(),
+            locationById: new Map(),
+            timezone: "UTC",
+            appointmentTypes: [],
+            appointmentTypeKinds: null,
+        };
+        loadMatchingContext.mockResolvedValue({
+            attendees: [delegate("d1")],
+            scheduleData,
+            settings: DEFAULT_MATCHING_SETTINGS,
+            rows: [],
+            roundtableRows: [],
+            seatRows: [],
+            appointments: null,
+            slotById: new Map(),
+            cventOnly: [],
+            counts: new Map(),
+        } satisfies MatchingContext);
+
+        const overview = await listRoundtables("EVT");
+
+        expect(overview.appointmentsRead).toBe(false);
+        // The page still gets its lists.
+        expect(overview.unassigned.map((u) => u.delegateId)).toEqual(["d1"]);
     });
 });
 

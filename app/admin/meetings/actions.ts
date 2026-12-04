@@ -100,7 +100,8 @@ export async function listSponsorsPage(params: {
     sortDir?: "asc" | "desc";
     page?: number;
 }): Promise<SponsorsPage> {
-    let rows = await listSponsorRows(params.eventCode);
+    // The page still loads when Cvent's appointments can't be read, so it ignores appointmentsRead.
+    let { rows } = await listSponsorRows(params.eventCode);
 
     // Apply search filter if q is provided. Search matches company, case-insensitive.
     const q = (params.q ?? "").trim().toLowerCase();
@@ -141,11 +142,15 @@ export async function listSponsorsPage(params: {
  * Returns every sponsor company for an event, with its request and scheduled meeting counts, in the page's default order (company, A to Z).
  * The page and the CSV download both build their rows here, so they can't drift apart.
  * A company's scheduled count includes its Cvent appointments that this database has no meeting for.
+ * When Cvent's appointments can't be read, the counts leave them out and appointmentsRead is false.
+ * The page shows the rows anyway. The download refuses them, since its counts would be short.
  *
  * @param {string} eventCode - The event to list sponsors for.
- * @returns {Promise<SponsorRow[]>} One row per sponsor company.
+ * @returns {Promise<{ rows: SponsorRow[]; appointmentsRead: boolean }>} One row per sponsor company, and whether Cvent's appointments were read.
  */
-export async function listSponsorRows(eventCode: string): Promise<SponsorRow[]> {
+export async function listSponsorRows(
+    eventCode: string,
+): Promise<{ rows: SponsorRow[]; appointmentsRead: boolean }> {
     // Get all attendees, meeting requests, and scheduled meetings for this event in parallel.
     const [attendees, requestRows, meetingRows, activeAppointments] = await Promise.all([
         loadAttendees(false, eventCode),
@@ -162,12 +167,13 @@ export async function listSponsorRows(eventCode: string): Promise<SponsorRow[]> 
             .from(scheduledMeetings)
             .where(eq(scheduledMeetings.eventCode, eventCode)),
         // The list still loads without them when Cvent can't be read.
+        // Null says they couldn't be read, so the download can refuse.
         getEventAppointments(eventCode).catch((err) => {
             console.warn(
                 `listSponsorRows: could not load Cvent appointments for "${eventCode}". ` +
                     `${err instanceof Error ? err.message : String(err)}`,
             );
-            return [];
+            return null;
         }),
     ]);
 
@@ -203,7 +209,7 @@ export async function listSponsorRows(eventCode: string): Promise<SponsorRow[]> 
             .filter((id): id is string => !!id),
     );
     for (const [accountId, count] of countAppointmentsNotInPortal(
-        activeAppointments,
+        activeAppointments ?? [],
         attendees,
         knownAppointmentIds,
     )) {
@@ -230,7 +236,10 @@ export async function listSponsorRows(eventCode: string): Promise<SponsorRow[]> 
     });
 
     // The page's default order, company A to Z.
-    return rows.sort((a, b) => a.company.localeCompare(b.company));
+    return {
+        rows: rows.sort((a, b) => a.company.localeCompare(b.company)),
+        appointmentsRead: activeAppointments !== null,
+    };
 }
 
 /**

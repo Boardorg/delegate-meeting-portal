@@ -74,6 +74,11 @@ export type RoundtablesOverview = {
     cventTables: CventTable[];
     /** Shown before a run when no D2D meetings exist yet. */
     orderWarning: string | null;
+    /**
+     * False when Cvent's appointment list couldn't be read, so some table times and the unassigned list may be wrong.
+     * The page shows them anyway. The downloads refuse them.
+     */
+    appointmentsRead: boolean;
 };
 
 /**
@@ -93,6 +98,7 @@ function unassignedDelegates(ctx: MatchingContext): DelegateBrief[] {
 
 /**
  * Loads an event's roundtables, its unassigned delegates and its delegate_group slots in Cvent.
+ * It also says whether Cvent's appointments were read, for the downloads.
  *
  * @param {string} eventCode - The event.
  * @returns {Promise<RoundtablesOverview>} The list data.
@@ -148,7 +154,13 @@ export async function listRoundtables(eventCode: string): Promise<RoundtablesOve
 
     let d2d = 0;
     for (const c of ctx.counts.values()) d2d += c.d2d;
-    return { rows, unassigned: unassignedDelegates(ctx), cventTables, orderWarning: roundtableOrderWarning(d2d) };
+    return {
+        rows,
+        unassigned: unassignedDelegates(ctx),
+        cventTables,
+        orderWarning: roundtableOrderWarning(d2d),
+        appointmentsRead: ctx.appointments !== null,
+    };
 }
 
 /** Shown when a roundtable run stops because no slot is mapped to delegate_group. */

@@ -270,6 +270,17 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
 
         expect(detail?.meetings).toHaveLength(1);
         expect(detail?.sponsor.scheduledCount).toBe(1);
+        // The page ignores this. The download refuses the rows.
+        expect(detail?.appointmentsRead).toBe(false);
+    });
+
+    test("AC16: a company's detail says Cvent's appointments were read when they were", async () => {
+        rows = [lakesideMeeting("b3-10", "b3")];
+        getEventAppointments.mockResolvedValue(APPOINTMENTS);
+
+        const detail = await getMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+
+        expect(detail?.appointmentsRead).toBe(true);
     });
 
     test("AC7: the all-sponsors list holds the same rows as the company page, with the company's name and the event's timezone", async () => {
@@ -281,16 +292,18 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
         const all = await listAllSponsorMeetingRows("NALES");
 
         expect(all.timezone).toBe("UTC");
+        expect(all.appointmentsRead).toBe(true);
         expect(all.rows).toEqual(detail?.meetings.map((m) => ({ ...m, sponsorCompany: "acct-lake" })));
     });
 
-    test("the all-sponsors list still loads when Cvent's appointment list can't be read", async () => {
+    test("AC16: the all-sponsors list says when Cvent's appointment list can't be read", async () => {
         rows = [lakesideMeeting("b3-10", "b3")];
         getEventAppointments.mockRejectedValue(new Error("Cvent down"));
 
         const all = await listAllSponsorMeetingRows("NALES");
 
         expect(all.rows.map((m) => m.id)).toEqual(["m1"]);
+        expect(all.appointmentsRead).toBe(false);
     });
 });
 

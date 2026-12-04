@@ -171,9 +171,11 @@ async function boothFilterForSponsor(
  *
  * The company's Cvent appointments that this database has no meeting for are added as read-only "cvent" rows.
  * They count toward the Scheduled number, as they do in a scheduler run.
+ * When Cvent's appointments can't be read, those rows are left out and appointmentsRead is false.
+ * The page shows the rest anyway. The download refuses them, since they would be incomplete.
  *
  * @param {{ sponsorId: string; eventCode: string }} params
- * @returns {Promise<{ sponsor: SponsorDetail; meetings: MeetingRow[]; timezone: string } | null>}
+ * @returns {Promise<{ sponsor: SponsorDetail; meetings: MeetingRow[]; timezone: string; appointmentsRead: boolean } | null>}
  */
 export async function getMeetingDetail(params: {
     sponsorId: string;
@@ -182,6 +184,8 @@ export async function getMeetingDetail(params: {
     sponsor: SponsorDetail;
     meetings: MeetingRow[];
     timezone: string;
+    /** False when Cvent's appointment list couldn't be read. */
+    appointmentsRead: boolean;
 } | null> {
     const [attendees, meetingRows, requestRows, scheduleData, appointments, activeAppointments] =
         await Promise.all([
@@ -209,12 +213,13 @@ export async function getMeetingDetail(params: {
             getAppointmentsByEvent(params.eventCode),
             // The active appointments with their participants, for the ones this database has no meeting for.
             // The page still loads without them when Cvent can't be read.
+            // Null says they couldn't be read, so the download can refuse.
             getEventAppointments(params.eventCode).catch((err) => {
                 console.warn(
                     `getMeetingDetail: could not load Cvent appointments for "${params.eventCode}". ` +
                         `${err instanceof Error ? err.message : String(err)}`,
                 );
-                return [];
+                return null;
             }),
         ]);
 
@@ -231,7 +236,7 @@ export async function getMeetingDetail(params: {
     // The rows, including the company's Cvent appointments this database has no meeting for.
     // They are built in ./meetingRows.ts, which the "All scheduled" download shares.
     const { meetings, meetingRowCount, cventOnlyCount } = buildCompanyMeetingRows(
-        { attendees, meetingRows, scheduleData, appointments, activeAppointments },
+        { attendees, meetingRows, scheduleData, appointments, activeAppointments: activeAppointments ?? [] },
         company.accountId,
     );
 
@@ -255,6 +260,7 @@ export async function getMeetingDetail(params: {
         },
         meetings,
         timezone: scheduleData.timezone,
+        appointmentsRead: activeAppointments !== null,
     };
 }
 
@@ -263,13 +269,14 @@ export async function getMeetingDetail(params: {
  * The attendees, schedule data and Cvent appointments are loaded once for every company.
  * Each company's rows match its own page, including appointments only in Cvent.
  * Rows are sorted by company and then by start time.
+ * When Cvent's appointments can't be read, appointmentsRead is false and the download refuses the rows.
  *
  * @param {string} eventCode - The event.
- * @returns {Promise<{ rows: SponsorMeetingRow[]; timezone: string }>} The rows and the event's timezone.
+ * @returns {Promise<{ rows: SponsorMeetingRow[]; timezone: string; appointmentsRead: boolean }>} The rows, the event's timezone, and whether Cvent's appointments were read.
  */
 export async function listAllSponsorMeetingRows(
     eventCode: string,
-): Promise<{ rows: SponsorMeetingRow[]; timezone: string }> {
+): Promise<{ rows: SponsorMeetingRow[]; timezone: string; appointmentsRead: boolean }> {
     const [attendees, meetingRows, scheduleData, appointments, activeAppointments] =
         await Promise.all([
             loadAttendees(false, eventCode),
@@ -279,13 +286,13 @@ export async function listAllSponsorMeetingRows(
                 .where(eq(scheduledMeetings.eventCode, eventCode)),
             loadEventScheduleData(eventCode),
             getAppointmentsByEvent(eventCode),
-            // The download still works without them when Cvent can't be read, as the company page does.
+            // Null says Cvent couldn't be read, so the download can refuse.
             getEventAppointments(eventCode).catch((err) => {
                 console.warn(
                     `listAllSponsorMeetingRows: could not load Cvent appointments for "${eventCode}". ` +
                         `${err instanceof Error ? err.message : String(err)}`,
                 );
-                return [];
+                return null;
             }),
         ]);
 
@@ -295,9 +302,10 @@ export async function listAllSponsorMeetingRows(
             meetingRows,
             scheduleData,
             appointments,
-            activeAppointments,
+            activeAppointments: activeAppointments ?? [],
         }),
         timezone: scheduleData.timezone,
+        appointmentsRead: activeAppointments !== null,
     };
 }
 

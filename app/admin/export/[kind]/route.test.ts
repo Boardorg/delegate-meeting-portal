@@ -242,8 +242,8 @@ describe("downloads", () => {
     });
 
     test("each other kind reads its rows for the active event", async () => {
-        listSponsorRows.mockResolvedValue([]);
-        listDelegateRows.mockResolvedValue([]);
+        listSponsorRows.mockResolvedValue({ rows: [], appointmentsRead: true });
+        listDelegateRows.mockResolvedValue({ rows: [], appointmentsRead: true });
         listAllD2DMeetingRows.mockResolvedValue({ rows: [], timezone: "UTC" });
         listRoundtables.mockResolvedValue({ rows: [], unassigned: [{ delegateId: "d1", name: "Dee", company: "Globex", email: "dee@example.com" }] });
         loadEventScheduleData.mockResolvedValue({ timezone: "UTC" });

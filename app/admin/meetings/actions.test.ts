@@ -558,6 +558,14 @@ describe("listSponsorsPage — appointments only in Cvent", () => {
 
         expect(page.rows.find((r) => r.company === "Acme")?.scheduledCount).toBe(1);
     });
+
+    test("AC16: the rows say whether Cvent's appointments were read, for the download", async () => {
+        getEventAppointments.mockResolvedValue([]);
+        expect((await listSponsorRows("EVT")).appointmentsRead).toBe(true);
+
+        getEventAppointments.mockRejectedValue(new Error("Cvent down"));
+        expect((await listSponsorRows("EVT")).appointmentsRead).toBe(false);
+    });
 });
 
 describe("listSponsorRows", () => {
@@ -580,7 +588,7 @@ describe("listSponsorRows", () => {
     test("AC6: returns every sponsor company for the event, sorted by company as the page is by default", async () => {
         thirtyCompanies();
 
-        const rows = await listSponsorRows("EVT");
+        const { rows } = await listSponsorRows("EVT");
 
         expect(rows).toHaveLength(30);
         const names = rows.map((r) => r.company);
@@ -589,7 +597,7 @@ describe("listSponsorRows", () => {
 
     test("AC6: the page function returns the same rows a page at a time, in the page's default sort", async () => {
         thirtyCompanies();
-        const all = await listSponsorRows("EVT");
+        const all = (await listSponsorRows("EVT")).rows;
 
         // The page asks for company A to Z by default.
         const first = await listSponsorsPage({ eventCode: "EVT", sortField: "company", sortDir: "asc" });

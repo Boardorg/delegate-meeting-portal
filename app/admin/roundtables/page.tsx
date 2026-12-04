@@ -9,7 +9,7 @@ import RoundtablesTable from "./RoundtablesTable";
 // Mirrors /admin/meetings. One row per roundtable, with the unassigned delegates below.
 // ---------------------------------------------------------------------------
 
-const EMPTY: RoundtablesOverview = { rows: [], unassigned: [], cventTables: [], orderWarning: null };
+const EMPTY: RoundtablesOverview = { rows: [], unassigned: [], cventTables: [], orderWarning: null, appointmentsRead: true };
 
 /**
  * Renders the Roundtables page for the selected event.

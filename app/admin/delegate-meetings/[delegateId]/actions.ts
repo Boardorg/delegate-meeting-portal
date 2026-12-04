@@ -84,14 +84,22 @@ export type DelegateMeetingResult = { ok: true } | { ok: false; error: string };
 /**
  * Loads one delegate's details and meetings for an event.
  * Returns null when the id isn't a known delegate, which the page turns into a 404.
+ * When Cvent's appointments can't be read, appointmentsRead is false.
+ * The page shows the rest anyway. The download refuses them, since they would be incomplete.
  *
  * @param {{ delegateId: string; eventCode: string }} params - The delegate and event.
- * @returns {Promise<{ delegate: DelegateDetail; meetings: DelegateMeetingRow[]; timezone: string } | null>}
+ * @returns {Promise<{ delegate: DelegateDetail; meetings: DelegateMeetingRow[]; timezone: string; appointmentsRead: boolean } | null>}
  */
 export async function getDelegateMeetingDetail(params: {
     delegateId: string;
     eventCode: string;
-}): Promise<{ delegate: DelegateDetail; meetings: DelegateMeetingRow[]; timezone: string } | null> {
+}): Promise<{
+    delegate: DelegateDetail;
+    meetings: DelegateMeetingRow[];
+    timezone: string;
+    /** False when Cvent's appointment list couldn't be read. */
+    appointmentsRead: boolean;
+} | null> {
     const ctx = await loadMatchingContext(params.eventCode);
     const me = ctx.attendees.find((a) => a.salesforceId === params.delegateId && a.role === "delegate");
     if (!me) return null;
@@ -115,6 +123,7 @@ export async function getDelegateMeetingDetail(params: {
         },
         meetings,
         timezone: ctx.scheduleData.timezone,
+        appointmentsRead: ctx.appointments !== null,
     };
 }
 

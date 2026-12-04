@@ -63,7 +63,7 @@ async function buildExport(request: ExportRequest, eventCode: string): Promise<B
             return { csv: toCsv(rows, requestColumns(schedule.timezone)) };
         }
         case "sponsors":
-            return { csv: toCsv(await listSponsorRows(eventCode), SPONSOR_COLUMNS) };
+            return { csv: toCsv((await listSponsorRows(eventCode)).rows, SPONSOR_COLUMNS) };
         case "sponsor-meetings": {
             if (!request.sponsorId) {
                 const all = await listAllSponsorMeetingRows(eventCode);
@@ -75,7 +75,7 @@ async function buildExport(request: ExportRequest, eventCode: string): Promise<B
             return { csv: toCsv(rows, sponsorMeetingColumns(detail.timezone)), name: detail.sponsor.name };
         }
         case "delegates":
-            return { csv: toCsv(await listDelegateRows(eventCode), DELEGATE_COLUMNS) };
+            return { csv: toCsv((await listDelegateRows(eventCode)).rows, DELEGATE_COLUMNS) };
         case "d2d-meetings": {
             const all = await listAllD2DMeetingRows(eventCode);
             return { csv: toCsv(all.rows, d2dMeetingColumns(all.timezone)) };

@@ -16,7 +16,7 @@ export type CsvColumn<T> = {
 };
 
 /** The UTF-8 byte-order mark, so Excel reads accented names correctly. */
-const BOM = "﻿";
+const BOM = "\uFEFF";
 
 /** Lines end with CRLF, as RFC 4180 asks. */
 const CRLF = "\r\n";

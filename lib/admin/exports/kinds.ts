@@ -93,7 +93,7 @@ export function parseExportRequest(kind: string, searchParams: URLSearchParams):
 export function fileNamePart(name: string): string {
     return name
         .normalize("NFD")
-        .replace(/[̀-ͯ]/g, "")
+        .replace(/[\u0300-\u036F]/g, "")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-+|-+$/g, "");

@@ -59,7 +59,7 @@ async function download(kind: string, query = ""): Promise<Response> {
  */
 async function lines(res: Response): Promise<string[]> {
     const text = await res.text();
-    return text.replace(/^﻿/, "").replace(/\r\n$/, "").split("\r\n");
+    return text.replace(/^\uFEFF/, "").replace(/\r\n$/, "").split("\r\n");
 }
 
 /** A meeting row for a sponsor or delegate page. */

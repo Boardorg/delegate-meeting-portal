@@ -17,7 +17,7 @@ const ONE_COLUMN: CsvColumn<Row>[] = [{ header: "Value", value: (r) => r.value }
  */
 function cellOf(value: CsvValue): string {
     const csv = toCsv([{ value }], ONE_COLUMN);
-    return csv.slice("﻿Value\r\n".length, -2);
+    return csv.slice("\uFEFFValue\r\n".length, -2);
 }
 
 describe("toCsv layout", () => {
@@ -31,11 +31,11 @@ describe("toCsv layout", () => {
             { header: "Count", value: (r) => r.count },
         ];
 
-        expect(toCsv(rows, columns)).toBe("﻿Name,Count\r\nAnn,1\r\nBob,2\r\n");
+        expect(toCsv(rows, columns)).toBe("\uFEFFName,Count\r\nAnn,1\r\nBob,2\r\n");
     });
 
     test("AC1: writes only the header row when there are no rows", () => {
-        expect(toCsv([], ONE_COLUMN)).toBe("﻿Value\r\n");
+        expect(toCsv([], ONE_COLUMN)).toBe("\uFEFFValue\r\n");
     });
 });
 

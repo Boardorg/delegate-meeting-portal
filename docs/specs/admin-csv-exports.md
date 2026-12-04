@@ -50,7 +50,10 @@ There is no export code anywhere in the repo today. [admin-delegates-list](admin
     - Kinds: `requests`, `sponsors`, `sponsor-meetings` (optional `?sponsorId=`), `delegates`, `d2d-meetings`, `delegate-meetings` (requires `?delegateId=`), `roundtables`, `roundtables-unassigned`.
     - It checks the admin role itself, because route handlers don't run inside `app/admin/layout.tsx`. The layout's check moves into `isAdminViewer()` in `lib/admin/globalState.ts`. The layout and the route both use it, including the `NEXT_PUBLIC_DISABLE_LOGIN_AUTHENTICATION` bypass.
     - A non-admin gets 403. An unknown kind, no active event, a missing `delegateId`, or an unknown sponsor or delegate gets 404. These are returned as plain-text responses, not thrown.
-    - If Cvent's appointment list can't be read, every download whose rows or counts use it returns 503 with the plain-text message "Couldn't read appointments from Cvent. Try again in a minute." No partial file is sent, because a file is easy to share as if it were complete. Today that is every kind except `requests`. The pages keep their current behavior.
+    - If any Cvent read a download depends on fails, the download returns 503 with the plain-text message "Couldn't read appointments from Cvent. Try again in a minute." No partial file is sent, because a file is easy to share as if it were complete.
+      - The reads are the appointment list (both `getEventAppointments` and `getAppointmentsByEvent`), the attendee lookup behind `loadAttendees`, and the event schedule behind `loadEventScheduleData`, including its timezone.
+      - This covers every kind, `requests` included, since requests need attendee names and the event's timezone.
+      - The loaders report what they couldn't read without changing what the pages get. The pages keep their current behavior, with one exception. The sponsor company page catches a failed `getAppointmentsByEvent` and loads with the portal's meetings, as the other admin pages already do, instead of erroring.
     - Response headers: `Content-Type: text/csv; charset=utf-8`, `Cache-Control: no-store`, and `Content-Disposition: attachment; filename="<event>-<kind>[-<name>]-<YYYY-MM-DD>.csv"`. The name is the company or delegate name, lowercased, with anything other than letters and digits turned into single hyphens.
     - This puts delegate emails behind an admin-only GET endpoint. That is unlike decision 8 of [admin-delegates-list](admin-delegates-list.md), and it is deliberate. The role check is what protects it.
 10. **Two small shared components, with no new library.** Both live in `app/admin/_components/` and use the existing `adm-new-btn` styles.
@@ -132,9 +135,10 @@ Each one must be covered by a unit test unless it is marked manual.
 13. The requests download's Created and Updated cells are in the event's timezone, whatever the server's timezone is.
 14. Count columns hold 0 when the count is 0.
 15. One delegate's download has Host, Score and Weak Match, matching the page's chip, score and marker.
-16. When Cvent's appointment list can't be read, the route returns 503 with the message from decision 9 for every kind except `requests`, which still downloads.
+16. When Cvent's appointment list, attendee lookup or event schedule can't be read, the route returns 503 with the message from decision 9 for every kind, including `requests`. A failure of `getAppointmentsByEvent` alone counts.
 17. The Roundtables page's client table receives no emails.
-18. **Manual.** Each button and menu item downloads a file that opens cleanly in Excel and Google Sheets, with a row count that matches the page.
+18. The sponsor company page loads with the portal's meetings when `getAppointmentsByEvent` fails.
+19. **Manual.** Each button and menu item downloads a file that opens cleanly in Excel and Google Sheets, with a row count that matches the page.
 
 ## Manual check
 

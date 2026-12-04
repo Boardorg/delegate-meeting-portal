@@ -22,6 +22,8 @@ There is no export code anywhere in the repo today. [admin-delegates-list](admin
     - A cell that shows two numbers, such as "3 / 8", becomes two columns.
     - "—" becomes an empty cell. Actions columns are left out.
     - Dates and times use the same formatters and event timezone as the page (`fmtWeekday`, `fmtTime` and `fmtDateTime` in `lib/format.ts`).
+    - The requests download's Created and Updated cells use the event's timezone too. The page shows them in each admin's browser timezone, which a server can't know, so the file uses the event's timezone like every other date and time column. `fmtDateTime` gains an optional timezone. The page's call doesn't change.
+    - Counts are written as numbers, including 0, so a spreadsheet can sum and filter them. A count of 0 is not left blank, even where the page hides the chip.
 3. **Columns are declared, not hard-coded in the writer.** Each export is an array of `{ header, value(row) }` in `lib/admin/exports/`. To add a column later, you add one entry to the array. No route or UI change is needed.
 4. **One generic CSV writer, with no new dependency.** `lib/admin/csv.ts` exports a pure `toCsv(rows, columns)`.
     - It follows RFC 4180. Lines end with CRLF. A field is quoted when it contains a comma, a quote, CR or LF. Quotes inside a field are doubled.
@@ -43,10 +45,12 @@ There is no export code anywhere in the repo today. [admin-delegates-list](admin
 8. **Roundtables.**
     - The roundtables download mirrors the roundtables table.
     - The unassigned delegates download has Name, Company and Email. `DelegateBrief` in `app/admin/roundtables/actions.ts` gains `email`, taken from `Attendee.email`.
+    - The Roundtables page doesn't show emails, so it drops them before passing its data to the client table. Emails only leave the server through the download.
 9. **One admin-only route serves every download.** It is `app/admin/export/[kind]/route.ts`, GET only. The event is the active event from the admin cookie, as on the pages.
     - Kinds: `requests`, `sponsors`, `sponsor-meetings` (optional `?sponsorId=`), `delegates`, `d2d-meetings`, `delegate-meetings` (requires `?delegateId=`), `roundtables`, `roundtables-unassigned`.
     - It checks the admin role itself, because route handlers don't run inside `app/admin/layout.tsx`. The layout's check moves into `isAdminViewer()` in `lib/admin/globalState.ts`. The layout and the route both use it, including the `NEXT_PUBLIC_DISABLE_LOGIN_AUTHENTICATION` bypass.
     - A non-admin gets 403. An unknown kind, no active event, a missing `delegateId`, or an unknown sponsor or delegate gets 404. These are returned as plain-text responses, not thrown.
+    - If Cvent's appointment list can't be read, every download whose rows or counts use it returns 503 with the plain-text message "Couldn't read appointments from Cvent. Try again in a minute." No partial file is sent, because a file is easy to share as if it were complete. Today that is every kind except `requests`. The pages keep their current behavior.
     - Response headers: `Content-Type: text/csv; charset=utf-8`, `Cache-Control: no-store`, and `Content-Disposition: attachment; filename="<event>-<kind>[-<name>]-<YYYY-MM-DD>.csv"`. The name is the company or delegate name, lowercased, with anything other than letters and digits turned into single hyphens.
     - This puts delegate emails behind an admin-only GET endpoint. That is unlike decision 8 of [admin-delegates-list](admin-delegates-list.md), and it is deliberate. The role check is what protects it.
 10. **Two small shared components, with no new library.** Both live in `app/admin/_components/` and use the existing `adm-new-btn` styles.
@@ -81,7 +85,7 @@ The company page's download has the same columns, so one file layout serves both
 
 **All D2D meetings** (`d2d-meetings`): Delegate A, Company A, Delegate B, Company B, What They Share, Day, Time Slot, Location, Cvent Sync, Source.
 
-**One delegate's meetings** (`delegate-meetings`): Type, With, Company, Not In Cvent, What They Share, Day, Time Slot, Location, Cvent Sync, Source.
+**One delegate's meetings** (`delegate-meetings`): Type, With, Company, Not In Cvent, Host (`Yes` when this delegate hosts the D2D meeting in Cvent), What They Share, Score, Weak Match, Day, Time Slot, Location, Cvent Sync, Source.
 
 **Roundtables** (`roundtables`): Table, Short, Weak Match, Day, Time, Theme Title, Seated, Seats, What They Share, Cvent Sync.
 
@@ -105,6 +109,9 @@ The company page's download has the same columns, so one file layout serves both
 - Excel files or any format other than CSV.
 - Scheduled or emailed exports.
 - Adding role checks to the existing admin server actions. They rely on the layout today. That gap is worth its own spec.
+- Cvent-only appointments with delegates and no sponsor count as D2D, including a roundtable this database doesn't know about. The delegate list, the delegate page and matching already treat them that way, and the downloads follow suit. Telling them apart by appointment type needs its own spec.
+- Meetings whose sponsor is no longer in the attendee list. No page shows them, so neither does "All scheduled".
+- Warning on the pages when Cvent can't be read.
 
 ## Acceptance criteria
 
@@ -122,7 +129,12 @@ Each one must be covered by a unit test unless it is marked manual.
 10. The route returns 403 for a non-admin, and 404 for an unknown kind, no active event, a missing `delegateId`, or an unknown sponsor or delegate.
 11. For an admin, the route returns the CSV with the content type, no-store and attachment headers, and the filename pattern from decision 9.
 12. With auth disabled, `isAdminViewer()` returns true, as the layout did before.
-13. **Manual.** Each button and menu item downloads a file that opens cleanly in Excel and Google Sheets, with a row count that matches the page.
+13. The requests download's Created and Updated cells are in the event's timezone, whatever the server's timezone is.
+14. Count columns hold 0 when the count is 0.
+15. One delegate's download has Host, Score and Weak Match, matching the page's chip, score and marker.
+16. When Cvent's appointment list can't be read, the route returns 503 with the message from decision 9 for every kind except `requests`, which still downloads.
+17. The Roundtables page's client table receives no emails.
+18. **Manual.** Each button and menu item downloads a file that opens cleanly in Excel and Google Sheets, with a row count that matches the page.
 
 ## Manual check
 

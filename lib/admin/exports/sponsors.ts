@@ -12,7 +12,8 @@ export const SPONSOR_COLUMNS: CsvColumn<SponsorRow>[] = [
     { header: "Tier", value: (r) => (r.sponsorTier === "diamond" ? "Diamond" : "Standard") },
     { header: "Purchased", value: (r) => r.purchased },
     // The table shows a dash for a bonus of 0 or none, and "+n" otherwise.
-    { header: "Bonus", value: (r) => (r.bonus !== null && r.bonus > 0 ? r.bonus : null) },
+    // The file writes a bonus of 0 as 0, so a spreadsheet can sum it, and leaves a blank bonus blank.
+    { header: "Bonus", value: (r) => r.bonus },
     { header: "Maximum", value: (r) => r.maximum },
     { header: "Maximum From Tier", value: (r) => r.maximumFromTier },
     { header: "Requests", value: (r) => r.requestCount },

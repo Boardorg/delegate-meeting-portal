@@ -9,17 +9,9 @@ import { orBlank } from "./cells";
 // ---------------------------------------------------------------------------
 
 /**
- * One of the sync counts, as the table's chips show it.
- * The table hides a chip whose count is 0, so its cell is empty.
- *
- * @param {number} n - The count.
- * @returns {number | null} The count, or null for 0.
+ * The delegate overview download's columns, in order.
+ * The table hides a sync chip whose count is 0, but the file writes the 0, so a spreadsheet can sum it.
  */
-function chipCount(n: number): number | null {
-    return n > 0 ? n : null;
-}
-
-/** The delegate overview download's columns, in order. */
 export const DELEGATE_COLUMNS: CsvColumn<DelegateRow>[] = [
     { header: "Delegate", value: (r) => r.name },
     { header: "Status", value: (r) => (r.exclusion ? DELEGATE_EXCLUSION_LABEL[r.exclusion] : null) },
@@ -27,7 +19,7 @@ export const DELEGATE_COLUMNS: CsvColumn<DelegateRow>[] = [
     { header: "S2D Meetings", value: (r) => r.s2dCount },
     { header: "D2D Meetings", value: (r) => r.d2dCount },
     { header: "D2D Cap", value: (r) => r.d2dCap },
-    { header: "Synced", value: (r) => chipCount(r.sync.synced) },
-    { header: "Modified", value: (r) => chipCount(r.sync.modified) },
-    { header: "Not Pushed", value: (r) => chipCount(r.sync.notPushed) },
+    { header: "Synced", value: (r) => r.sync.synced },
+    { header: "Modified", value: (r) => r.sync.modified },
+    { header: "Not Pushed", value: (r) => r.sync.notPushed },
 ];

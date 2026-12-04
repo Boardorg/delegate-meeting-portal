@@ -151,7 +151,7 @@ describe("sponsor overview download", () => {
             Company: "Acme",
             Tier: "Diamond",
             Purchased: null,
-            Bonus: null,
+            Bonus: 0,
             Maximum: 8,
             "Maximum From Tier": true,
             Requests: 3,
@@ -163,6 +163,12 @@ describe("sponsor overview download", () => {
             Bonus: 2,
             "Maximum From Tier": false,
         });
+        expect(valuesOf(SPONSOR_COLUMNS, { ...row, bonus: null }).Bonus).toBeNull();
+    });
+
+    test("AC14: counts of 0 are written as 0, though the table shows a dash for a bonus of 0", () => {
+        const zero = { ...row, purchased: 0, bonus: 0, maximum: 0, requestCount: 0, scheduledCount: 0 };
+        expect(toCsv([zero], SPONSOR_COLUMNS).split("\r\n")[1]).toBe("Acme,Diamond,0,0,0,Yes,0,0");
     });
 });
 
@@ -262,7 +268,7 @@ describe("delegate overview download", () => {
         ]);
     });
 
-    test("AC5: each value matches the table, with the count pair split and hidden chips blank", () => {
+    test("AC5: each value matches the table, with the count pair split", () => {
         expect(valuesOf(DELEGATE_COLUMNS, row)).toEqual({
             Delegate: "Dee",
             Status: "Seated at a roundtable",
@@ -271,10 +277,15 @@ describe("delegate overview download", () => {
             "D2D Meetings": 3,
             "D2D Cap": 4,
             Synced: 2,
-            Modified: null,
+            Modified: 0,
             "Not Pushed": 1,
         });
         expect(valuesOf(DELEGATE_COLUMNS, { ...row, exclusion: null, company: "" })).toMatchObject({ Status: null, Company: null });
+    });
+
+    test("AC14: counts of 0 are written as 0, though the table hides a sync chip of 0", () => {
+        const zero = { ...row, exclusion: null, s2dCount: 0, d2dCount: 0, d2dCap: 0, sync: { synced: 0, modified: 0, notPushed: 0 } };
+        expect(toCsv([zero], DELEGATE_COLUMNS).split("\r\n")[1]).toBe("Dee,,Globex,0,0,0,0,0,0");
     });
 });
 
@@ -431,6 +442,10 @@ describe("roundtables download", () => {
         });
         expect(values.Time).toMatch(/^9:00\sAM$/);
         expect(valuesOf(columns, { ...row, themeTitle: "Leading teams" })["Theme Title"]).toBe("Leading teams");
+    });
+
+    test("AC14: an empty table's seated count is written as 0", () => {
+        expect(valuesOf(columns, { ...row, seated: 0 }).Seated).toBe(0);
     });
 });
 

@@ -17,8 +17,12 @@ import {
     getAppointmentsByEvent,
     getEventAppointments,
 } from "@/lib/cvent/client";
-import { companyAppointmentsNotInPortal } from "@/lib/cvent/cventOnly";
-import { getSyncStatus, type SyncStatus } from "@/lib/cvent/syncStatus";
+import type { SyncStatus } from "@/lib/cvent/syncStatus";
+import {
+    buildAllSponsorMeetingRows,
+    buildCompanyMeetingRows,
+    type SponsorMeetingRow,
+} from "./meetingRows";
 import { companyMaximumMeetings } from "@/lib/attendees/caps";
 import type { MeetingMatchKind, MeetingSource } from "@/lib/db/schema";
 import {
@@ -214,10 +218,6 @@ export async function getMeetingDetail(params: {
             }),
         ]);
 
-    // A pushed meeting's Cvent timeslot can be missing from listAvailableTimes, for example after it was removed.
-    // Look synced meetings up by their Cvent appointment instead, which keeps the real time and location.
-    const appointmentById = new Map(appointments.map((a) => [a.id, a]));
-
     // sponsorId is a company Account id; resolve the company (all its reps).
     const company = sponsorCompaniesByAccountId(attendees).get(
         params.sponsorId,
@@ -226,95 +226,14 @@ export async function getMeetingDetail(params: {
     // A representative rep supplies the base Attendee fields for SponsorDetail.
     const rep = company.reps[0];
 
-    const attendeeMap = new Map(attendees.map((a) => [a.salesforceId, a]));
-
     const max = companyMaximumMeetings(company);
 
-    // The company's Cvent appointments this database has no meeting for.
-    // Another environment pushed them, or someone made them in Cvent.
-    // They count toward the maximum, so they are shown read-only.
-    const cventOnly = companyAppointmentsNotInPortal({
-        appointments: activeAppointments,
-        attendees,
-        accountId: company.accountId,
-        knownAppointmentIds: new Set(
-            meetingRows
-                .map((m) => m.cventAppointmentId)
-                .filter((id): id is string => !!id),
-        ),
-    });
-    const cventOnlyRows: MeetingRow[] = cventOnly.map((a, i) => {
-        const delegate = a.delegates[0];
-        return {
-            id: `cvent-${a.appointmentId ?? i}`,
-            delegateSalesforceId: delegate?.salesforceId ?? "",
-            delegateName:
-                a.delegates.map((d) => d.name).join(", ") ||
-                "No delegate found",
-            delegateCompany: a.delegates.map((d) => d.company).join(", "),
-            delegateCancelled: false,
-            matchKind: "admin",
-            mutual: false,
-            rank: null,
-            timeslotId: "",
-            locationId: null,
-            startTime: a.startTime,
-            endTime: a.appointmentId
-                ? (appointmentById.get(a.appointmentId)?.endTime.toISOString() ?? null)
-                : null,
-            location: a.locationName,
-            syncStatus: "synced",
-            source: "cvent",
-            cventAppointmentId: a.appointmentId,
-        };
-    });
-
-    const meetings: MeetingRow[] = meetingRows
-        .map((m) => {
-            // The company is always attendeeA, so the delegate is attendeeB.
-            const delegateId = m.attendeeB;
-            const delegate = attendeeMap.get(delegateId);
-            // Once pushed, prefer the Cvent appointment itself for time/location
-            // (see appointmentById above). Otherwise resolve from the event's
-            // Cvent timeslots/locations, same as before.
-            const appointment = m.cventAppointmentId
-                ? appointmentById.get(m.cventAppointmentId)
-                : undefined;
-            const timeslot = scheduleData.timeslotById.get(m.timeslotId);
-            const location = m.locationId
-                ? scheduleData.locationById.get(m.locationId)
-                : undefined;
-            return {
-                id: m.id,
-                delegateSalesforceId: delegateId,
-                delegateName: delegate?.name ?? delegateId,
-                delegateCompany: delegate?.company ?? "",
-                delegateCancelled: !!delegate?.cventCancelled,
-                matchKind: m.matchKind as MeetingMatchKind,
-                mutual: m.mutual,
-                rank: m.rank,
-                timeslotId: m.timeslotId,
-                locationId: m.locationId,
-                startTime:
-                    appointment?.startTime.toISOString() ??
-                    timeslot?.startTime ??
-                    null,
-                endTime:
-                    appointment?.endTime.toISOString() ??
-                    timeslot?.endTime ??
-                    null,
-                location: appointment?.locationName ?? location?.name ?? null,
-                syncStatus: getSyncStatus(m),
-                source: m.source as MeetingSource,
-                cventAppointmentId: m.cventAppointmentId,
-            };
-        })
-        .concat(cventOnlyRows)
-        .sort((a, b) => {
-            if (!a.startTime) return 1;
-            if (!b.startTime) return -1;
-            return a.startTime.localeCompare(b.startTime);
-        });
+    // The rows, including the company's Cvent appointments this database has no meeting for.
+    // They are built in ./meetingRows.ts, which the "All scheduled" download shares.
+    const { meetings, meetingRowCount, cventOnlyCount } = buildCompanyMeetingRows(
+        { attendees, meetingRows, scheduleData, appointments, activeAppointments },
+        company.accountId,
+    );
 
     return {
         sponsor: {
@@ -332,9 +251,52 @@ export async function getMeetingDetail(params: {
             maximumFromTier: max.source === "tier",
             requestCount: requestRows.length,
             // Appointments only in Cvent count too, the same as in a scheduler run.
-            scheduledCount: meetingRows.length + cventOnlyRows.length,
+            scheduledCount: meetingRowCount + cventOnlyCount,
         },
         meetings,
+        timezone: scheduleData.timezone,
+    };
+}
+
+/**
+ * Loads every sponsor company's meeting rows for one event, for the "All scheduled" download.
+ * The attendees, schedule data and Cvent appointments are loaded once for every company.
+ * Each company's rows match its own page, including appointments only in Cvent.
+ * Rows are sorted by company and then by start time.
+ *
+ * @param {string} eventCode - The event.
+ * @returns {Promise<{ rows: SponsorMeetingRow[]; timezone: string }>} The rows and the event's timezone.
+ */
+export async function listAllSponsorMeetingRows(
+    eventCode: string,
+): Promise<{ rows: SponsorMeetingRow[]; timezone: string }> {
+    const [attendees, meetingRows, scheduleData, appointments, activeAppointments] =
+        await Promise.all([
+            loadAttendees(false, eventCode),
+            db
+                .select()
+                .from(scheduledMeetings)
+                .where(eq(scheduledMeetings.eventCode, eventCode)),
+            loadEventScheduleData(eventCode),
+            getAppointmentsByEvent(eventCode),
+            // The download still works without them when Cvent can't be read, as the company page does.
+            getEventAppointments(eventCode).catch((err) => {
+                console.warn(
+                    `listAllSponsorMeetingRows: could not load Cvent appointments for "${eventCode}". ` +
+                        `${err instanceof Error ? err.message : String(err)}`,
+                );
+                return [];
+            }),
+        ]);
+
+    return {
+        rows: buildAllSponsorMeetingRows({
+            attendees,
+            meetingRows,
+            scheduleData,
+            appointments,
+            activeAppointments,
+        }),
         timezone: scheduleData.timezone,
     };
 }

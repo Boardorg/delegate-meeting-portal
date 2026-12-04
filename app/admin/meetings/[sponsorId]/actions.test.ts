@@ -90,6 +90,7 @@ import {
     getMeetingDetail,
     getNewMeetingSlots,
     getSlotOptions,
+    listAllSponsorMeetingRows,
     pushAllForSponsor,
     pushMeeting,
     removeMeeting,
@@ -269,6 +270,27 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
 
         expect(detail?.meetings).toHaveLength(1);
         expect(detail?.sponsor.scheduledCount).toBe(1);
+    });
+
+    test("AC7: the all-sponsors list holds the same rows as the company page, with the company's name and the event's timezone", async () => {
+        loadAttendees.mockResolvedValue([...ATTENDEES, WHITNEY]);
+        rows = [{ ...lakesideMeeting("b3-10", "b3"), cventAppointmentId: "appt-here" }];
+        getEventAppointments.mockResolvedValue(APPOINTMENTS);
+
+        const detail = await getMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+        const all = await listAllSponsorMeetingRows("NALES");
+
+        expect(all.timezone).toBe("UTC");
+        expect(all.rows).toEqual(detail?.meetings.map((m) => ({ ...m, sponsorCompany: "acct-lake" })));
+    });
+
+    test("the all-sponsors list still loads when Cvent's appointment list can't be read", async () => {
+        rows = [lakesideMeeting("b3-10", "b3")];
+        getEventAppointments.mockRejectedValue(new Error("Cvent down"));
+
+        const all = await listAllSponsorMeetingRows("NALES");
+
+        expect(all.rows.map((m) => m.id)).toEqual(["m1"]);
     });
 });
 

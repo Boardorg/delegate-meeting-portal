@@ -170,6 +170,41 @@ describe("listRoundtables", () => {
         );
         expect(overview.cventTables).toHaveLength(2);
     });
+
+    test("AC9: each unassigned delegate carries their email", async () => {
+        const attendees = [
+            { ...delegate("d2"), email: "two@example.com" },
+            { ...delegate("d1"), email: "one@example.com" },
+        ];
+        const scheduleData: MatchingContext["scheduleData"] = {
+            timeslots: [],
+            locations: [],
+            timeslotById: new Map(),
+            locationById: new Map(),
+            timezone: "UTC",
+            appointmentTypes: [],
+            appointmentTypeKinds: null,
+        };
+        loadMatchingContext.mockResolvedValue({
+            attendees,
+            scheduleData,
+            settings: DEFAULT_MATCHING_SETTINGS,
+            rows: [],
+            roundtableRows: [],
+            seatRows: [],
+            appointments: [],
+            slotById: new Map(),
+            cventOnly: [],
+            counts: new Map(),
+        } satisfies MatchingContext);
+
+        const overview = await listRoundtables("EVT");
+
+        expect(overview.unassigned).toEqual([
+            { delegateId: "d1", name: "d1", company: "Co d1", email: "one@example.com" },
+            { delegateId: "d2", name: "d2", company: "Co d2", email: "two@example.com" },
+        ]);
+    });
 });
 
 describe("pushAllRoundtablesForEvent", () => {

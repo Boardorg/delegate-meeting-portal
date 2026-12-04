@@ -56,7 +56,13 @@ export type RoundtableListRow = {
 };
 
 /** A delegate in the unassigned list. */
-export type DelegateBrief = { delegateId: string; name: string; company: string };
+export type DelegateBrief = {
+    delegateId: string;
+    name: string;
+    company: string;
+    /** From Attendee.email, for the unassigned delegates download. The page doesn't show it. */
+    email: string;
+};
 
 /** A delegate_group slot in Cvent, so admins can check every table is set up. */
 export type CventTable = { timeslotId: string; location: string; day: number; startTime: string; hasRoundtable: boolean };
@@ -81,7 +87,7 @@ function unassignedDelegates(ctx: MatchingContext): DelegateBrief[] {
     return ctx.attendees
         .filter((a) => a.role === "delegate" && a.salesforceId && !placed.has(a.salesforceId))
         .filter((a) => roundtableExclusion(a, ctx.counts) === null)
-        .map((a) => ({ delegateId: a.salesforceId, name: a.name, company: a.company }))
+        .map((a) => ({ delegateId: a.salesforceId, name: a.name, company: a.company, email: a.email }))
         .sort((x, y) => x.name.localeCompare(y.name));
 }
 

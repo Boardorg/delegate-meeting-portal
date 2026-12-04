@@ -20,17 +20,21 @@ export function fmtDate(d: Date | null): string {
 
 /**
  * Formats a timestamp as `m/d/yyyy, h:mm AM`.
+ * Without a timezone it uses the runtime's own, which in a browser is the viewer's.
+ * A server has no viewer, so server code passes the event's timezone.
  *
  * @param {Date} d - The timestamp.
+ * @param {string} [timeZone] - IANA timezone to display in. Defaults to the runtime's timezone.
  * @returns {string} The formatted date-time.
  */
-export function fmtDateTime(d: Date): string {
+export function fmtDateTime(d: Date, timeZone?: string): string {
     return d.toLocaleString("en-US", {
         month: "numeric",
         day: "numeric",
         year: "numeric",
         hour: "numeric",
         minute: "2-digit",
+        timeZone,
     });
 }
 

@@ -7,7 +7,8 @@ import {
     meetingRequests,
     scheduledMeetings,
 } from "@/lib/db/schema";
-import { loadAttendees } from "@/lib/attendees/loader";
+import { loadAttendees, loadAttendeesWithStatus } from "@/lib/attendees/loader";
+import { scheduleWasRead, type CventReads } from "@/lib/cvent/reads";
 import { sponsorCompaniesByAccountId } from "@/lib/attendees/companies";
 import { loadEventScheduleData } from "@/lib/cvent/mapper";
 import { pushMeetingRows, needsSync, loadStoredSlots } from "@/lib/cvent/push";
@@ -17,8 +18,12 @@ import {
     getAppointmentsByEvent,
     getEventAppointments,
 } from "@/lib/cvent/client";
-import { companyAppointmentsNotInPortal } from "@/lib/cvent/cventOnly";
-import { getSyncStatus, type SyncStatus } from "@/lib/cvent/syncStatus";
+import type { SyncStatus } from "@/lib/cvent/syncStatus";
+import {
+    buildAllSponsorMeetingRows,
+    buildCompanyMeetingRows,
+    type SponsorMeetingRow,
+} from "./meetingRows";
 import { companyMaximumMeetings } from "@/lib/attendees/caps";
 import type { MeetingMatchKind, MeetingSource } from "@/lib/db/schema";
 import {
@@ -167,21 +172,42 @@ async function boothFilterForSponsor(
  *
  * The company's Cvent appointments that this database has no meeting for are added as read-only "cvent" rows.
  * They count toward the Scheduled number, as they do in a scheduler run.
+ * When Cvent's appointments can't be read, those rows are left out.
+ * That includes Cvent's full appointment list, and then pushed meetings take their time from the event's slots.
+ * The page shows the rest anyway.
  *
  * @param {{ sponsorId: string; eventCode: string }} params
- * @returns {Promise<{ sponsor: SponsorDetail; meetings: MeetingRow[]; timezone: string } | null>}
+ * @returns {Promise<SponsorMeetingDetail | null>}
  */
 export async function getMeetingDetail(params: {
     sponsorId: string;
     eventCode: string;
-}): Promise<{
+}): Promise<SponsorMeetingDetail | null> {
+    return (await loadMeetingDetail(params)).detail;
+}
+
+/** One sponsor company's profile and meetings, as the page shows them. */
+export type SponsorMeetingDetail = {
     sponsor: SponsorDetail;
     meetings: MeetingRow[];
     timezone: string;
-} | null> {
-    const [attendees, meetingRows, requestRows, scheduleData, appointments, activeAppointments] =
+};
+
+/**
+ * Loads the same details as getMeetingDetail, and says which Cvent reads succeeded.
+ * The download refuses when any failed, since the rows would be incomplete.
+ * That includes a null detail, because a failed attendee lookup leaves every sponsor unknown.
+ *
+ * @param {{ sponsorId: string; eventCode: string }} params - The company and event.
+ * @returns {Promise<{ detail: SponsorMeetingDetail | null; reads: CventReads }>} The details or null, and which reads succeeded.
+ */
+export async function loadMeetingDetail(params: {
+    sponsorId: string;
+    eventCode: string;
+}): Promise<{ detail: SponsorMeetingDetail | null; reads: CventReads }> {
+    const [{ attendees, attendeesRead }, meetingRows, requestRows, scheduleData, appointments, activeAppointments] =
         await Promise.all([
-            loadAttendees(false, params.eventCode),
+            loadAttendeesWithStatus(false, params.eventCode),
             db
                 .select()
                 .from(scheduledMeetings)
@@ -202,140 +228,136 @@ export async function getMeetingDetail(params: {
                     ),
                 ),
             loadEventScheduleData(params.eventCode),
-            getAppointmentsByEvent(params.eventCode),
+            // Every appointment, for each pushed meeting's time and location.
+            // This is the same Cvent list as below, so the page loads without it the same way.
+            getAppointmentsByEvent(params.eventCode).catch((err) => {
+                console.warn(
+                    `getMeetingDetail: could not load Cvent's appointment list for "${params.eventCode}". ` +
+                        `${err instanceof Error ? err.message : String(err)}`,
+                );
+                return null;
+            }),
             // The active appointments with their participants, for the ones this database has no meeting for.
             // The page still loads without them when Cvent can't be read.
+            // Null says they couldn't be read, so the download can refuse.
             getEventAppointments(params.eventCode).catch((err) => {
                 console.warn(
                     `getMeetingDetail: could not load Cvent appointments for "${params.eventCode}". ` +
                         `${err instanceof Error ? err.message : String(err)}`,
                 );
-                return [];
+                return null;
             }),
         ]);
 
-    // A pushed meeting's Cvent timeslot can be missing from listAvailableTimes, for example after it was removed.
-    // Look synced meetings up by their Cvent appointment instead, which keeps the real time and location.
-    const appointmentById = new Map(appointments.map((a) => [a.id, a]));
+    const reads: CventReads = {
+        appointmentsRead: appointments !== null && activeAppointments !== null,
+        attendeesRead,
+        scheduleRead: scheduleWasRead(scheduleData),
+    };
 
     // sponsorId is a company Account id; resolve the company (all its reps).
     const company = sponsorCompaniesByAccountId(attendees).get(
         params.sponsorId,
     );
-    if (!company) return null;
+    if (!company) return { detail: null, reads };
     // A representative rep supplies the base Attendee fields for SponsorDetail.
     const rep = company.reps[0];
 
-    const attendeeMap = new Map(attendees.map((a) => [a.salesforceId, a]));
-
     const max = companyMaximumMeetings(company);
 
-    // The company's Cvent appointments this database has no meeting for.
-    // Another environment pushed them, or someone made them in Cvent.
-    // They count toward the maximum, so they are shown read-only.
-    const cventOnly = companyAppointmentsNotInPortal({
-        appointments: activeAppointments,
-        attendees,
-        accountId: company.accountId,
-        knownAppointmentIds: new Set(
-            meetingRows
-                .map((m) => m.cventAppointmentId)
-                .filter((id): id is string => !!id),
-        ),
-    });
-    const cventOnlyRows: MeetingRow[] = cventOnly.map((a, i) => {
-        const delegate = a.delegates[0];
-        return {
-            id: `cvent-${a.appointmentId ?? i}`,
-            delegateSalesforceId: delegate?.salesforceId ?? "",
-            delegateName:
-                a.delegates.map((d) => d.name).join(", ") ||
-                "No delegate found",
-            delegateCompany: a.delegates.map((d) => d.company).join(", "),
-            delegateCancelled: false,
-            matchKind: "admin",
-            mutual: false,
-            rank: null,
-            timeslotId: "",
-            locationId: null,
-            startTime: a.startTime,
-            endTime: a.appointmentId
-                ? (appointmentById.get(a.appointmentId)?.endTime.toISOString() ?? null)
-                : null,
-            location: a.locationName,
-            syncStatus: "synced",
-            source: "cvent",
-            cventAppointmentId: a.appointmentId,
-        };
-    });
-
-    const meetings: MeetingRow[] = meetingRows
-        .map((m) => {
-            // The company is always attendeeA, so the delegate is attendeeB.
-            const delegateId = m.attendeeB;
-            const delegate = attendeeMap.get(delegateId);
-            // Once pushed, prefer the Cvent appointment itself for time/location
-            // (see appointmentById above). Otherwise resolve from the event's
-            // Cvent timeslots/locations, same as before.
-            const appointment = m.cventAppointmentId
-                ? appointmentById.get(m.cventAppointmentId)
-                : undefined;
-            const timeslot = scheduleData.timeslotById.get(m.timeslotId);
-            const location = m.locationId
-                ? scheduleData.locationById.get(m.locationId)
-                : undefined;
-            return {
-                id: m.id,
-                delegateSalesforceId: delegateId,
-                delegateName: delegate?.name ?? delegateId,
-                delegateCompany: delegate?.company ?? "",
-                delegateCancelled: !!delegate?.cventCancelled,
-                matchKind: m.matchKind as MeetingMatchKind,
-                mutual: m.mutual,
-                rank: m.rank,
-                timeslotId: m.timeslotId,
-                locationId: m.locationId,
-                startTime:
-                    appointment?.startTime.toISOString() ??
-                    timeslot?.startTime ??
-                    null,
-                endTime:
-                    appointment?.endTime.toISOString() ??
-                    timeslot?.endTime ??
-                    null,
-                location: appointment?.locationName ?? location?.name ?? null,
-                syncStatus: getSyncStatus(m),
-                source: m.source as MeetingSource,
-                cventAppointmentId: m.cventAppointmentId,
-            };
-        })
-        .concat(cventOnlyRows)
-        .sort((a, b) => {
-            if (!a.startTime) return 1;
-            if (!b.startTime) return -1;
-            return a.startTime.localeCompare(b.startTime);
-        });
+    // The rows, including the company's Cvent appointments this database has no meeting for.
+    // They are built in ./meetingRows.ts, which the "All scheduled" download shares.
+    const { meetings, meetingRowCount, cventOnlyCount } = buildCompanyMeetingRows(
+        {
+            attendees,
+            meetingRows,
+            scheduleData,
+            appointments: appointments ?? [],
+            activeAppointments: activeAppointments ?? [],
+        },
+        company.accountId,
+    );
 
     return {
-        sponsor: {
-            // Base Attendee fields come from a representative rep; company-level
-            // fields (name/company/tier/accountId/reps) are overridden below.
-            ...rep,
-            name: company.name,
-            company: company.name,
-            accountId: company.accountId,
-            reps: company.reps,
-            sponsorTier: company.tier === "diamond" ? "diamond" : "standard",
-            purchased: company.purchasedMeetings,
-            bonus: company.bonusMeetings,
-            maximum: max.maximum,
-            maximumFromTier: max.source === "tier",
-            requestCount: requestRows.length,
-            // Appointments only in Cvent count too, the same as in a scheduler run.
-            scheduledCount: meetingRows.length + cventOnlyRows.length,
+        detail: {
+            sponsor: {
+                // Base Attendee fields come from a representative rep; company-level
+                // fields (name/company/tier/accountId/reps) are overridden below.
+                ...rep,
+                name: company.name,
+                company: company.name,
+                accountId: company.accountId,
+                reps: company.reps,
+                sponsorTier: company.tier === "diamond" ? "diamond" : "standard",
+                purchased: company.purchasedMeetings,
+                bonus: company.bonusMeetings,
+                maximum: max.maximum,
+                maximumFromTier: max.source === "tier",
+                requestCount: requestRows.length,
+                // Appointments only in Cvent count too, the same as in a scheduler run.
+                scheduledCount: meetingRowCount + cventOnlyCount,
+            },
+            meetings,
+            timezone: scheduleData.timezone,
         },
-        meetings,
+        reads,
+    };
+}
+
+/**
+ * Loads every sponsor company's meeting rows for one event, for the "All scheduled" download.
+ * The attendees, schedule data and Cvent appointments are loaded once for every company.
+ * Each company's rows match its own page, including appointments only in Cvent.
+ * Rows are sorted by company and then by start time.
+ * When a Cvent read fails, reads says which, and the download refuses the rows.
+ * Either of Cvent's appointment reads failing counts as the appointment list.
+ *
+ * @param {string} eventCode - The event.
+ * @returns {Promise<{ rows: SponsorMeetingRow[]; timezone: string; reads: CventReads }>} The rows, the event's timezone, and which Cvent reads succeeded.
+ */
+export async function listAllSponsorMeetingRows(
+    eventCode: string,
+): Promise<{ rows: SponsorMeetingRow[]; timezone: string; reads: CventReads }> {
+    const [{ attendees, attendeesRead }, meetingRows, scheduleData, appointments, activeAppointments] =
+        await Promise.all([
+            loadAttendeesWithStatus(false, eventCode),
+            db
+                .select()
+                .from(scheduledMeetings)
+                .where(eq(scheduledMeetings.eventCode, eventCode)),
+            loadEventScheduleData(eventCode),
+            // Null says Cvent couldn't be read, so the download can refuse.
+            getAppointmentsByEvent(eventCode).catch((err) => {
+                console.warn(
+                    `listAllSponsorMeetingRows: could not load Cvent's appointment list for "${eventCode}". ` +
+                        `${err instanceof Error ? err.message : String(err)}`,
+                );
+                return null;
+            }),
+            // Null says Cvent couldn't be read, so the download can refuse.
+            getEventAppointments(eventCode).catch((err) => {
+                console.warn(
+                    `listAllSponsorMeetingRows: could not load Cvent appointments for "${eventCode}". ` +
+                        `${err instanceof Error ? err.message : String(err)}`,
+                );
+                return null;
+            }),
+        ]);
+
+    return {
+        rows: buildAllSponsorMeetingRows({
+            attendees,
+            meetingRows,
+            scheduleData,
+            appointments: appointments ?? [],
+            activeAppointments: activeAppointments ?? [],
+        }),
         timezone: scheduleData.timezone,
+        reads: {
+            appointmentsRead: appointments !== null && activeAppointments !== null,
+            attendeesRead,
+            scheduleRead: scheduleWasRead(scheduleData),
+        },
     };
 }
 

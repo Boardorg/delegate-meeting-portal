@@ -14,6 +14,8 @@ import {
 import { useDebounce } from "use-debounce";
 import { SortableHeaders } from "../_components/SortableHeaders";
 import { TablePagination } from "../_components/TablePagination";
+import { DownloadMenu } from "../_components/DownloadMenu";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import { TierPill } from "./_components/TierPill";
 import { ConfirmModal } from "./_components/ConfirmModal";
 import { ProgressCell } from "./_components/ProgressCell";
@@ -393,6 +395,19 @@ export default function SponsorsTable({
                 noun="sponsor"
                 busy={false}
             />
+
+            {/* Every sponsor, request or scheduled meeting for the event, whatever the search, sort and page. */}
+            {selectedEvent && (
+                <div className="adm-download-row">
+                    <DownloadMenu
+                        items={[
+                            { label: "Overview", href: exportHref("sponsors") },
+                            { label: "All requests", href: exportHref("requests") },
+                            { label: "All scheduled", href: exportHref("sponsor-meetings") },
+                        ]}
+                    />
+                </div>
+            )}
         </div>
     );
 }

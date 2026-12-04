@@ -13,6 +13,8 @@ import {
 import { useDebounce } from "use-debounce";
 import { SortableHeaders } from "../_components/SortableHeaders";
 import { TablePagination } from "../_components/TablePagination";
+import { DownloadMenu } from "../_components/DownloadMenu";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import { ConfirmModal } from "../meetings/_components/ConfirmModal";
 import { ProgressCell } from "../meetings/_components/ProgressCell";
 import SyncReportPanel from "../meetings/SyncReportPanel";
@@ -30,6 +32,7 @@ import {
 } from "./actions";
 import type { D2DReport } from "@/lib/matching/d2dReport";
 import type { SyncReport } from "@/lib/cvent/syncReport";
+import { DELEGATE_EXCLUSION_LABEL } from "@/lib/admin/labels";
 
 // ---------------------------------------------------------------------------
 // DelegatesTable: the delegate list for /admin/delegate-meetings.
@@ -371,6 +374,18 @@ export default function DelegatesTable({ selectedEvent, query, sortField, sortDi
             </table>
 
             <TablePagination table={table} total={data.total} noun="delegate" busy={false} />
+
+            {/* Every delegate or D2D meeting for the event, whatever the search, sort and page. */}
+            {selectedEvent && (
+                <div className="adm-download-row">
+                    <DownloadMenu
+                        items={[
+                            { label: "Overview", href: exportHref("delegates") },
+                            { label: "All scheduled", href: exportHref("d2d-meetings") },
+                        ]}
+                    />
+                </div>
+            )}
         </div>
     );
 }
@@ -389,7 +404,7 @@ function DelegateTableRow({ row, onView }: { row: DelegateRow; onView: () => voi
                 <div className="adm-party-name">{row.name}</div>
                 {row.exclusion && (
                     <div className="adm-chip-mt">
-                        <span className="adm-chip adm-chip-cancelled">{EXCLUSION_LABEL[row.exclusion]}</span>
+                        <span className="adm-chip adm-chip-cancelled">{DELEGATE_EXCLUSION_LABEL[row.exclusion]}</span>
                     </div>
                 )}
             </td>
@@ -404,14 +419,6 @@ function DelegateTableRow({ row, onView }: { row: DelegateRow; onView: () => voi
         </tr>
     );
 }
-
-/** Plain words for why a delegate can't be matched. */
-const EXCLUSION_LABEL: Record<NonNullable<DelegateRow["exclusion"]>, string> = {
-    conference_only: "Conference only",
-    incomplete_profile: "Profile not complete",
-    cancelled: "Not registered in Cvent",
-    seated_at_roundtable: "Seated at a roundtable",
-};
 
 /**
  * A delegate's D2D meetings by sync state, as chips.

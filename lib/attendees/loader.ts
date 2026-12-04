@@ -83,6 +83,31 @@ export async function loadAttendees(
     mock: boolean = false,
     eventCode?: string,
 ): Promise<Attendee[]> {
+    return (await loadAttendeesWithStatus(mock, eventCode)).attendees;
+}
+
+/** The attendee list, and whether Cvent's attendee lookup behind it was read. */
+export type AttendeeLoad = {
+    attendees: Attendee[];
+    /**
+     * False when Cvent's attendee lookup failed, so the list is empty rather than complete.
+     * The pages ignore this. The CSV downloads refuse a list that comes from a failed lookup.
+     */
+    attendeesRead: boolean;
+};
+
+/**
+ * Loads the same attendee list as {@link loadAttendees}, and says whether Cvent's attendee lookup was read.
+ * Both share one request-memoized call, so the flag always describes the list it comes with.
+ *
+ * @param {boolean} [mock] - Force the mock JSON source.
+ * @param {string} [eventCode] - Explicit event code override for the SF query.
+ * @returns {Promise<AttendeeLoad>} The attendees, and whether the Cvent lookup was read.
+ */
+export async function loadAttendeesWithStatus(
+    mock: boolean = false,
+    eventCode?: string,
+): Promise<AttendeeLoad> {
     const useMock = process.env.USE_MOCK === "true" || mock;
 
     // Resolve the code once. Mock mode reads a static file and ignores the code,
@@ -103,13 +128,14 @@ export async function loadAttendees(
  * NOTE: React's `cache` hands every caller the *same* array instance within a
  * request. Treat the result as read-only — filter/map to derive, never sort or
  * splice it in place, or you'll corrupt other callers' view.
+ * The attendees come with whether Cvent's lookup was read, so the flag is from the same call as the list.
  *
  * @param {boolean} useMock - Whether to read the mock JSON source.
  * @param {string} eventCode - Resolved event code ("" in mock mode).
- * @returns {Promise<Attendee[]>} The formatted attendee list.
+ * @returns {Promise<AttendeeLoad>} The formatted attendee list, and whether Cvent's lookup was read.
  */
 const loadAttendeesCached = cache(
-    async (useMock: boolean, eventCode: string): Promise<Attendee[]> => {
+    async (useMock: boolean, eventCode: string): Promise<AttendeeLoad> => {
         let attendees: Attendee[];
 
         // Are we using mock data?
@@ -137,7 +163,7 @@ const loadAttendeesCached = cache(
                     `loadAttendees: Cvent attendee lookup failed for "${eventCode}" — ` +
                         `returning no attendees. ${err instanceof Error ? err.message : String(err)}`,
                 );
-                return [];
+                return { attendees: [], attendeesRead: false };
             }
 
             const cventAttendeesNormalized = cventAttendees.map((c) => ({
@@ -152,9 +178,12 @@ const loadAttendeesCached = cache(
         }
 
         // Apply display-layer formatting to the profile data for each attendee.
-        return attendees.map((a) => ({
-            ...a,
-            profile: formatProfile(a.profile),
-        }));
+        return {
+            attendees: attendees.map((a) => ({
+                ...a,
+                profile: formatProfile(a.profile),
+            })),
+            attendeesRead: true,
+        };
     },
 );

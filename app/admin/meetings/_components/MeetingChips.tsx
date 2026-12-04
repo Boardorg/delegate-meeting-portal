@@ -2,6 +2,7 @@
 
 import type { MeetingMatchKind, MeetingSource } from "@/lib/db/schema";
 import type { SyncStatus } from "@/lib/cvent/syncStatus";
+import { MATCH_KIND_LABEL, SYNC_STATUS_LABEL } from "@/lib/admin/labels";
 
 // ---------------------------------------------------------------------------
 // Chips + small display components
@@ -22,14 +23,7 @@ export function MatchKindChip({ kind }: { kind: MeetingMatchKind }) {
         admin:           "adm-chip-admin",
         profile_match:   "adm-chip-sponsor-choice",
     };
-    const labelMap: Record<MeetingMatchKind, string> = {
-        mutual:          "Mutual",
-        sponsor_choice:  "Sponsor choice",
-        delegate_choice: "Delegate choice",
-        admin:           "Admin created",
-        profile_match:   "Profile match",
-    };
-    return <span className={`adm-chip ${classMap[kind]}`}>{labelMap[kind]}</span>;
+    return <span className={`adm-chip ${classMap[kind]}`}>{MATCH_KIND_LABEL[kind]}</span>;
 }
 
 /**
@@ -44,12 +38,7 @@ export function SyncChip({ status }: { status: SyncStatus }) {
         modified:   "adm-chip-modified",
         not_pushed: "adm-chip-not-pushed",
     };
-    const labelMap: Record<SyncStatus, string> = {
-        synced:     "Synced",
-        modified:   "Modified",
-        not_pushed: "Not pushed",
-    };
-    return <span className={`adm-chip ${classMap[status]}`}>{labelMap[status]}</span>;
+    return <span className={`adm-chip ${classMap[status]}`}>{SYNC_STATUS_LABEL[status]}</span>;
 }
 
 /**

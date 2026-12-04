@@ -9,6 +9,7 @@ import { unpushMeetingRows } from "@/lib/cvent/unpush";
 import { buildSyncReport, type SyncReport } from "@/lib/cvent/syncReport";
 import { getSyncStatus } from "@/lib/cvent/syncStatus";
 import { paginate, type Page } from "@/lib/admin/pagination";
+import { contextReads, type CventReads } from "@/lib/cvent/reads";
 import { loadMatchingContext, type MatchingContext } from "@/lib/matching/data";
 import {
     NO_D2D_SLOTS_MESSAGE,
@@ -30,6 +31,7 @@ import {
 import { buildD2DReport, type D2DReport } from "@/lib/matching/d2dReport";
 import type { MaintenanceReport } from "@/app/admin/meetings/actions";
 import type { Attendee } from "@/types";
+import { buildAllD2DMeetingRows, type D2DMeetingRow } from "./meetingRows";
 
 // ---------------------------------------------------------------------------
 // Server actions for /admin/delegate-meetings, the D2D list page.
@@ -120,17 +122,8 @@ export async function listDelegatesPage(params: {
     sortDir?: "asc" | "desc";
     page?: number;
 }): Promise<DelegatesPage> {
-    const ctx = await loadMatchingContext(params.eventCode);
-
-    const ids = new Set<string>();
-    for (const a of ctx.attendees) {
-        if (a.role === "delegate" && a.salesforceId && !matchExclusion(ctx, a)) ids.add(a.salesforceId);
-    }
-    for (const [id, c] of ctx.counts) if (c.d2d > 0) ids.add(id);
-
-    let rows = [...ids]
-        .map((id) => delegateRow(ctx, id))
-        .filter((r): r is DelegateRow => !!r);
+    // The page still loads when a Cvent read fails, so it ignores reads.
+    let { rows } = await listDelegateRows(params.eventCode);
 
     // Search matches the name or company, case-insensitive.
     const q = (params.q ?? "").trim().toLowerCase();
@@ -155,6 +148,53 @@ export async function listDelegatesPage(params: {
     const total = rows.length;
     const { page, pageSize, pageCount, offset } = paginate(total, params);
     return { rows: rows.slice(offset, offset + pageSize), total, page, pageSize, pageCount };
+}
+
+/**
+ * Returns every delegate row for an event, in the page's default order (name, A to Z).
+ * The list has every delegate who can be matched for D2D, plus anyone else who already has a D2D meeting.
+ * The page and the CSV download both build their rows here, so they can't drift apart.
+ * When a Cvent read fails, the rows leave out what it would have added, and reads says which read failed.
+ * The page shows the rows anyway. The download refuses them, since they would be short.
+ *
+ * @param {string} eventCode - The event.
+ * @returns {Promise<{ rows: DelegateRow[]; reads: CventReads }>} Every row, and which Cvent reads succeeded.
+ */
+export async function listDelegateRows(
+    eventCode: string,
+): Promise<{ rows: DelegateRow[]; reads: CventReads }> {
+    const ctx = await loadMatchingContext(eventCode);
+
+    const ids = new Set<string>();
+    for (const a of ctx.attendees) {
+        if (a.role === "delegate" && a.salesforceId && !matchExclusion(ctx, a)) ids.add(a.salesforceId);
+    }
+    for (const [id, c] of ctx.counts) if (c.d2d > 0) ids.add(id);
+
+    const rows = [...ids]
+        .map((id) => delegateRow(ctx, id))
+        .filter((r): r is DelegateRow => !!r)
+        .sort((a, b) => a.name.localeCompare(b.name));
+    return { rows, reads: contextReads(ctx) };
+}
+
+/**
+ * Loads every D2D meeting for an event, for the "All scheduled" download.
+ * Each meeting appears once, including D2D appointments only in Cvent.
+ * When a Cvent read fails, reads says which, and the download refuses the rows.
+ *
+ * @param {string} eventCode - The event.
+ * @returns {Promise<{ rows: D2DMeetingRow[]; timezone: string; reads: CventReads }>} The rows, the event's timezone, and which Cvent reads succeeded.
+ */
+export async function listAllD2DMeetingRows(
+    eventCode: string,
+): Promise<{ rows: D2DMeetingRow[]; timezone: string; reads: CventReads }> {
+    const ctx = await loadMatchingContext(eventCode);
+    return {
+        rows: buildAllD2DMeetingRows(ctx),
+        timezone: ctx.scheduleData.timezone,
+        reads: contextReads(ctx),
+    };
 }
 
 /**

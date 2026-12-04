@@ -4,7 +4,7 @@ import "@/app/backend.css";
 import TopBar from "@/app/components/TopBar";
 import AdminSidebar from "@/app/components/AdminSidebar";
 import EventSwitcher from "@/app/components/EventSwitcher";
-import { getAdminState } from "@/lib/admin/globalState";
+import { getAdminState, isAdminViewer } from "@/lib/admin/globalState";
 import { ADMIN_NAV } from "./nav";
 
 // ---------------------------------------------------------------------------
@@ -29,17 +29,9 @@ export default async function AdminLayout({
 }: {
     children: ReactNode;
 }) {
-    // proxy.ts already enforces "must be logged in" — this is the role check.
-    // A missing user row means the phone-only session has no admin grant, so
-    // they get the same treatment as a logged-in non-admin: redirect home.
-    //
-    // NEXT_PUBLIC_DISABLE_LOGIN_AUTHENTICATION mirrors the proxy's bypass:
-    // when it's "true" (local dev / preview environments) we skip the role
-    // check too, so the admin area is reachable without any users-table row.
-    const authDisabled =
-        process.env.NEXT_PUBLIC_DISABLE_LOGIN_AUTHENTICATION === "true";
+    // The role check lives in isAdminViewer(), so the download route uses the same rule.
     const { user, events, activeEventCode } = await getAdminState();
-    if (!authDisabled && (!user || user.role !== "admin")) {
+    if (!(await isAdminViewer())) {
         redirect("/");
     }
 

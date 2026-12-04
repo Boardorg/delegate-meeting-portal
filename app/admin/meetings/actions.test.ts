@@ -37,8 +37,13 @@ vi.mock("@/lib/db/client", () => ({
     },
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+// False makes the loader report a failed Cvent attendee lookup, with the same empty list the pages get.
+let attendeesRead = true;
+
 vi.mock("@/lib/attendees/loader", () => ({
     loadAttendees: (...a: unknown[]) => loadAttendees(...a),
+    loadAttendeesWithStatus: async (...a: unknown[]) =>
+        attendeesRead ? { attendees: await loadAttendees(...a), attendeesRead } : { attendees: [], attendeesRead },
 }));
 vi.mock("@/lib/cvent/mapper", () => ({
     loadEventScheduleData: (...a: unknown[]) => loadEventScheduleData(...a),
@@ -65,6 +70,7 @@ vi.mock("@/lib/events/settings", () => ({
 import {
     clearUnsyncedForEvent,
     countBoothProblemsForEvent,
+    listSponsorRows,
     listSponsorsPage,
     pushAllForEvent,
     runSchedulerForEvent,
@@ -216,6 +222,7 @@ function scheduleWith(kinds: AppointmentTypeKinds | null, slots?: Timeslot[]) {
 }
 
 beforeEach(() => {
+    attendeesRead = true;
     vi.clearAllMocks();
     vi.stubEnv("USE_MOCK", "false");
     dbDelete.mockReturnValue({ where: async () => undefined });
@@ -556,6 +563,75 @@ describe("listSponsorsPage — appointments only in Cvent", () => {
         const page = await listSponsorsPage({ eventCode: "EVT" });
 
         expect(page.rows.find((r) => r.company === "Acme")?.scheduledCount).toBe(1);
+    });
+
+    test("AC16: the rows say whether Cvent's appointments were read, for the download", async () => {
+        getEventAppointments.mockResolvedValue([]);
+        expect((await listSponsorRows("EVT")).reads).toEqual({ appointmentsRead: true, attendeesRead: true });
+
+        getEventAppointments.mockRejectedValue(new Error("Cvent down"));
+        expect((await listSponsorRows("EVT")).reads.appointmentsRead).toBe(false);
+    });
+
+    test("AC16: the rows say when Cvent's attendee lookup failed, and the page still loads with no sponsors", async () => {
+        getEventAppointments.mockResolvedValue([]);
+        attendeesRead = false;
+
+        const list = await listSponsorRows("EVT");
+
+        expect(list.reads.attendeesRead).toBe(false);
+        expect(list.rows).toEqual([]);
+        expect((await listSponsorsPage({ eventCode: "EVT" })).total).toBe(0);
+    });
+});
+
+describe("listSponsorRows", () => {
+    /**
+     * Loads 30 sponsor companies with names out of order, so the rows span two pages and need sorting.
+     */
+    function thirtyCompanies(): void {
+        loadAttendees.mockResolvedValue(
+            Array.from({ length: 30 }, (_, i) =>
+                att({
+                    salesforceId: `s${i}`,
+                    role: "sponsor",
+                    accountId: `acct-${i}`,
+                    company: `Company ${String((i * 7) % 30).padStart(2, "0")}`,
+                }),
+            ),
+        );
+    }
+
+    test("AC6: returns every sponsor company for the event, sorted by company as the page is by default", async () => {
+        thirtyCompanies();
+
+        const { rows } = await listSponsorRows("EVT");
+
+        expect(rows).toHaveLength(30);
+        const names = rows.map((r) => r.company);
+        expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    });
+
+    test("AC6: the page function returns the same rows a page at a time, in the page's default sort", async () => {
+        thirtyCompanies();
+        const all = (await listSponsorRows("EVT")).rows;
+
+        // The page asks for company A to Z by default.
+        const first = await listSponsorsPage({ eventCode: "EVT", sortField: "company", sortDir: "asc" });
+        const second = await listSponsorsPage({ eventCode: "EVT", sortField: "company", sortDir: "asc", page: 2 });
+
+        expect(first).toMatchObject({ total: 30, page: 1, pageSize: 25, pageCount: 2 });
+        expect([...first.rows, ...second.rows]).toEqual(all);
+    });
+
+    test("AC6: the page function still searches, and sorts Z to A when no direction is given, as before", async () => {
+        thirtyCompanies();
+
+        const page = await listSponsorsPage({ eventCode: "EVT", q: "company 1" });
+
+        expect(page.rows.map((r) => r.company)).toEqual(
+            Array.from({ length: 10 }, (_, i) => `Company 1${9 - i}`),
+        );
     });
 });
 

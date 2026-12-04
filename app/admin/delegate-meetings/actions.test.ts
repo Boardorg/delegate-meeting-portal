@@ -43,7 +43,14 @@ vi.mock("@/lib/cvent/unpush", () => ({
     unpushMeetingRows: vi.fn(async () => ({ unpushed: 0, alreadyGone: 0, failures: [], notes: [] })),
 }));
 
-import { clearUnsyncedD2DForEvent, listDelegatesPage, runD2DForEvent, unpushAllD2DForEvent } from "./actions";
+import {
+    clearUnsyncedD2DForEvent,
+    listAllD2DMeetingRows,
+    listDelegateRows,
+    listDelegatesPage,
+    runD2DForEvent,
+    unpushAllD2DForEvent,
+} from "./actions";
 import { NO_D2D_SLOTS_MESSAGE } from "@/lib/matching/d2d";
 
 /**
@@ -130,6 +137,7 @@ function context(
     const cventOnly = cventOnlyForDelegates([], attendees, new Set());
     return {
         attendees,
+        attendeesRead: true,
         scheduleData: {
             timeslots,
             locations: [],
@@ -307,6 +315,104 @@ describe("D2D bulk actions only touch D2D meetings", () => {
         const cond = selectWhere.mock.calls[0][0];
         expect(sqlParams(cond)).toEqual(["EVT", "portal", "delegate_delegate"]);
         expect(sqlText(cond)).toContain('"cvent_appointment_id" is not null');
+    });
+});
+
+describe("listDelegateRows", () => {
+    /**
+     * Builds matching data with 30 eligible delegates whose names are out of order, so the rows span two pages.
+     *
+     * @returns {MatchingContext} The data.
+     */
+    function thirtyDelegates(): MatchingContext {
+        const attendees = Array.from({ length: 30 }, (_, i) => ({
+            ...delegate(`d${i}`),
+            name: `Delegate ${String((i * 7) % 30).padStart(2, "0")}`,
+        }));
+        return { ...context([], []), attendees };
+    }
+
+    test("AC6: returns every delegate row for the event, sorted by name as the page is by default", async () => {
+        loadMatchingContext.mockResolvedValue(thirtyDelegates());
+
+        const { rows } = await listDelegateRows("EVT");
+
+        expect(rows).toHaveLength(30);
+        const names = rows.map((r) => r.name);
+        expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    });
+
+    test("AC6: the page function returns the same rows a page at a time", async () => {
+        loadMatchingContext.mockResolvedValue(thirtyDelegates());
+        const all = (await listDelegateRows("EVT")).rows;
+
+        const first = await listDelegatesPage({ eventCode: "EVT" });
+        const second = await listDelegatesPage({ eventCode: "EVT", page: 2 });
+
+        expect(first).toMatchObject({ total: 30, page: 1, pageSize: 25, pageCount: 2 });
+        expect([...first.rows, ...second.rows]).toEqual(all);
+    });
+
+    test("AC6: the page function still searches and sorts", async () => {
+        loadMatchingContext.mockResolvedValue(thirtyDelegates());
+
+        const page = await listDelegatesPage({ eventCode: "EVT", q: "delegate 1", sortDir: "desc" });
+
+        expect(page.rows.map((r) => r.name)).toEqual(
+            Array.from({ length: 10 }, (_, i) => `Delegate 1${9 - i}`),
+        );
+    });
+});
+
+describe("listAllD2DMeetingRows", () => {
+    test("AC8: lists each D2D meeting once from the event's matching data, with its timezone", async () => {
+        loadMatchingContext.mockResolvedValue(
+            context(
+                [
+                    row({ id: "a", attendeeA: "d1", attendeeB: "d2" }),
+                    row({ id: "s2d", kind: "sponsor_delegate", attendeeA: "acct-x", attendeeB: "d3" }),
+                ],
+                [slot("t1", "09:00")],
+            ),
+        );
+
+        const result = await listAllD2DMeetingRows("EVT");
+
+        expect(result.timezone).toBe("UTC");
+        expect(result.rows.map((r) => [r.id, r.delegateAName, r.delegateBName])).toEqual([["a", "d1", "d2"]]);
+    });
+});
+
+describe("AC16: the delegate rows say which Cvent reads succeeded", () => {
+    test("both say every read succeeded when they did", async () => {
+        loadMatchingContext.mockResolvedValue(context([], []));
+
+        const all = { appointmentsRead: true, attendeesRead: true, scheduleRead: true };
+        expect((await listDelegateRows("EVT")).reads).toEqual(all);
+        expect((await listAllD2DMeetingRows("EVT")).reads).toEqual(all);
+    });
+
+    test("both say so when Cvent's appointments couldn't be read, and the page still lists delegates", async () => {
+        loadMatchingContext.mockResolvedValue({ ...context([], []), appointments: null });
+
+        expect((await listDelegateRows("EVT")).reads.appointmentsRead).toBe(false);
+        expect((await listAllD2DMeetingRows("EVT")).reads.appointmentsRead).toBe(false);
+        expect((await listDelegatesPage({ eventCode: "EVT" })).total).toBe((await listDelegateRows("EVT")).rows.length);
+    });
+
+    test("both say so when Cvent's attendee lookup failed", async () => {
+        loadMatchingContext.mockResolvedValue({ ...context([], []), attendees: [], attendeesRead: false });
+
+        expect((await listDelegateRows("EVT")).reads.attendeesRead).toBe(false);
+        expect((await listAllD2DMeetingRows("EVT")).reads.attendeesRead).toBe(false);
+    });
+
+    test("both say so when the event schedule couldn't be read", async () => {
+        const ctx = context([], []);
+        loadMatchingContext.mockResolvedValue({ ...ctx, scheduleData: { ...ctx.scheduleData, unread: true } });
+
+        expect((await listDelegateRows("EVT")).reads.scheduleRead).toBe(false);
+        expect((await listAllD2DMeetingRows("EVT")).reads.scheduleRead).toBe(false);
     });
 });
 

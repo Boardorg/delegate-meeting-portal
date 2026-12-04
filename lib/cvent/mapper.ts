@@ -104,6 +104,13 @@ export type EventScheduleData = {
     appointmentTypes: AppointmentType[];
     /** The event's appointment-type mapping from Event settings. Null when nothing is mapped. */
     appointmentTypeKinds: AppointmentTypeKinds | null;
+    /**
+     * True when Cvent's timeslots, locations or event timezone couldn't be read.
+     * The lists are then empty and the timezone is "UTC", which the pages accept.
+     * The CSV downloads refuse them, so a file never has its times silently in UTC.
+     * Left out when everything was read.
+     */
+    unread?: boolean;
 };
 
 /**
@@ -177,6 +184,8 @@ export const loadEventScheduleData = cache(
         let times: CventAvailableTime[];
         let locations: CventLocation[];
         let timezone: string;
+        // A missing timezone counts as unread, so the downloads don't write UTC times as if they were the event's.
+        let timezoneUnread = false;
         try {
             let appointmentEvent: { timezone?: string };
             [times, locations, appointmentEvent] = await Promise.all([
@@ -187,6 +196,7 @@ export const loadEventScheduleData = cache(
             // Appointment events should always carry their configured timezone;
             // UTC is a defensive fallback, not an expected case.
             timezone = appointmentEvent.timezone ?? "UTC";
+            timezoneUnread = !appointmentEvent.timezone;
         } catch (err) {
             // The live Cvent integration is stubbed until we have real credentials.
             // When it's unavailable (missing creds, API/auth error), degrade to empty
@@ -205,6 +215,7 @@ export const loadEventScheduleData = cache(
                 timezone: "UTC",
                 appointmentTypes,
                 appointmentTypeKinds,
+                unread: true,
             };
         }
 
@@ -218,6 +229,7 @@ export const loadEventScheduleData = cache(
             timezone,
             appointmentTypes,
             appointmentTypeKinds,
+            ...(timezoneUnread ? { unread: true } : {}),
         };
     },
 );

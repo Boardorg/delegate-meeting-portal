@@ -12,13 +12,12 @@ import {
     parseCventError,
     type SyncReport,
 } from "@/lib/cvent/syncReport";
-import { getSyncStatus, type SyncStatus } from "@/lib/cvent/syncStatus";
-import { sponsorCompaniesByAccountId } from "@/lib/attendees/companies";
+import type { SyncStatus } from "@/lib/cvent/syncStatus";
+import { contextReads, type CventReads } from "@/lib/cvent/reads";
 import { loadMatchingContext, type MatchingContext } from "@/lib/matching/data";
 import { d2dExclusion, startMs, totalMeetingCap, type D2DExclusion } from "@/lib/matching/d2d";
-import { buildAnswerScales } from "@/lib/matching/questions";
 import { seatedDelegateIds } from "@/lib/matching/delegateMeetings";
-import { explainMatch, scorePair } from "@/lib/matching/score";
+import { buildDelegateMeetingRows } from "../meetingRows";
 import {
     bookedIntervals,
     buildSlotOptions,
@@ -83,125 +82,67 @@ export type DelegateDetail = {
 /** The result of a save or remove from the delegate page. */
 export type DelegateMeetingResult = { ok: true } | { ok: false; error: string };
 
+/** One delegate's details and meetings, as the page shows them. */
+export type DelegateMeetingDetail = {
+    delegate: DelegateDetail;
+    meetings: DelegateMeetingRow[];
+    timezone: string;
+};
+
 /**
  * Loads one delegate's details and meetings for an event.
  * Returns null when the id isn't a known delegate, which the page turns into a 404.
+ * When a Cvent read fails, the page shows what it has anyway.
  *
  * @param {{ delegateId: string; eventCode: string }} params - The delegate and event.
- * @returns {Promise<{ delegate: DelegateDetail; meetings: DelegateMeetingRow[]; timezone: string } | null>}
+ * @returns {Promise<DelegateMeetingDetail | null>} The details, or null for an unknown delegate.
  */
 export async function getDelegateMeetingDetail(params: {
     delegateId: string;
     eventCode: string;
-}): Promise<{ delegate: DelegateDetail; meetings: DelegateMeetingRow[]; timezone: string } | null> {
+}): Promise<DelegateMeetingDetail | null> {
+    return (await loadDelegateMeetingDetail(params)).detail;
+}
+
+/**
+ * Loads the same details as getDelegateMeetingDetail, and says which Cvent reads succeeded.
+ * The download refuses when any failed, since the rows would be incomplete.
+ * That includes a null detail, because a failed attendee lookup leaves every delegate unknown.
+ *
+ * @param {{ delegateId: string; eventCode: string }} params - The delegate and event.
+ * @returns {Promise<{ detail: DelegateMeetingDetail | null; reads: CventReads }>} The details or null, and which reads succeeded.
+ */
+export async function loadDelegateMeetingDetail(params: {
+    delegateId: string;
+    eventCode: string;
+}): Promise<{ detail: DelegateMeetingDetail | null; reads: CventReads }> {
     const ctx = await loadMatchingContext(params.eventCode);
+    const reads = contextReads(ctx);
     const me = ctx.attendees.find((a) => a.salesforceId === params.delegateId && a.role === "delegate");
-    if (!me) return null;
+    if (!me) return { detail: null, reads };
 
-    const byId = new Map(ctx.attendees.map((a) => [a.salesforceId, a]));
-    const companies = sponsorCompaniesByAccountId(ctx.attendees);
-    const appointmentById = new Map((ctx.appointments ?? []).filter((a) => a.id).map((a) => [a.id!, a]));
-    const scales = buildAnswerScales(ctx.attendees.filter((a) => a.role === "delegate").map((a) => a.profile));
-    const { locationById } = ctx.scheduleData;
-    const timeslotById = ctx.slotById;
-
-    const meetings: DelegateMeetingRow[] = [];
-    for (const r of ctx.rows) {
-        const isD2D = r.kind === "delegate_delegate";
-        const mine = isD2D ? r.attendeeA === me.salesforceId || r.attendeeB === me.salesforceId : r.attendeeB === me.salesforceId;
-        if (!mine) continue;
-        const ts = timeslotById.get(r.timeslotId);
-        // A pushed meeting's slot can be missing from Cvent's list, so fall back to its appointment.
-        const appt = r.cventAppointmentId ? appointmentById.get(r.cventAppointmentId) : undefined;
-        const base = {
-            id: r.id,
-            timeslotId: r.timeslotId,
-            startTime: ts?.startTime ?? appt?.startTime ?? null,
-            endTime: ts?.endTime ?? null,
-            location: (r.locationId ? locationById.get(r.locationId)?.name : undefined) ?? appt?.locationName ?? null,
-            syncStatus: getSyncStatus(r),
-            source: r.source as MeetingSource,
-        };
-        if (isD2D) {
-            const other = byId.get(r.attendeeA === me.salesforceId ? r.attendeeB : r.attendeeA);
-            const score = other ? scorePair(me.profile, other.profile, ctx.settings.d2d.questions, scales) : null;
-            meetings.push({
-                ...base,
-                kind: "d2d",
-                otherName: other?.name ?? (r.attendeeA === me.salesforceId ? r.attendeeB : r.attendeeA),
-                otherCompany: other?.company ?? "",
-                otherCancelled: !!other?.cventCancelled,
-                isHost: r.attendeeA === me.salesforceId,
-                shared: score ? explainMatch(score.shared) : "",
-                score: score?.score ?? null,
-                weak: !!score && score.score < ctx.settings.d2d.minScore,
-                readOnly: false,
-            });
-        } else {
-            const company = companies.get(r.attendeeA);
-            meetings.push({
-                ...base,
-                kind: "s2d",
-                otherName: company?.name ?? r.attendeeA,
-                otherCompany: "Sponsor",
-                otherCancelled: false,
-                isHost: null,
-                shared: "",
-                score: null,
-                weak: false,
-                readOnly: true,
-            });
-        }
-    }
-
-    // Appointments only in Cvent that this delegate is in. They count, but can only be changed in Cvent.
-    for (const c of ctx.cventOnly) {
-        if (!c.delegateIds.includes(me.salesforceId)) continue;
-        const others = c.appointment.participantContactIds
-            .map((id) => ctx.attendees.find((a) => a.cventContactId === id))
-            .filter((a): a is NonNullable<typeof a> => !!a && a.salesforceId !== me.salesforceId);
-        meetings.push({
-            id: `cvent-${c.appointment.id ?? c.appointment.startTime}`,
-            kind: c.hasSponsor ? "s2d" : "d2d",
-            otherName: others.map((a) => a.name).join(", ") || "No one the portal knows",
-            otherCompany: [...new Set(others.map((a) => a.company))].join(", "),
-            otherCancelled: false,
-            isHost: null,
-            shared: "",
-            score: null,
-            weak: false,
-            timeslotId: "",
-            startTime: c.appointment.startTime,
-            endTime: null,
-            location: c.appointment.locationName,
-            syncStatus: "synced",
-            source: "cvent",
-            readOnly: true,
-        });
-    }
-
-    meetings.sort((a, b) => {
-        if (!a.startTime) return 1;
-        if (!b.startTime) return -1;
-        return startMs(a.startTime) - startMs(b.startTime);
-    });
+    // The rows are built in ../meetingRows.ts, which the CSV downloads share.
+    const meetings = buildDelegateMeetingRows(ctx, me);
 
     const counts = ctx.counts.get(me.salesforceId) ?? { s2d: 0, d2d: 0 };
     return {
-        delegate: {
-            delegateId: me.salesforceId,
-            name: me.name,
-            title: me.title,
-            company: me.company,
-            s2dCount: counts.s2d,
-            d2dCount: counts.d2d,
-            d2dCap: Math.max(0, totalMeetingCap(counts.s2d, ctx.settings.d2d) - counts.s2d),
-            exclusion:
-                d2dExclusion(me) ??
-                (seatedDelegateIds(ctx.seatRows).has(me.salesforceId) ? "seated_at_roundtable" : null),
+        detail: {
+            delegate: {
+                delegateId: me.salesforceId,
+                name: me.name,
+                title: me.title,
+                company: me.company,
+                s2dCount: counts.s2d,
+                d2dCount: counts.d2d,
+                d2dCap: Math.max(0, totalMeetingCap(counts.s2d, ctx.settings.d2d) - counts.s2d),
+                exclusion:
+                    d2dExclusion(me) ??
+                    (seatedDelegateIds(ctx.seatRows).has(me.salesforceId) ? "seated_at_roundtable" : null),
+            },
+            meetings,
+            timezone: ctx.scheduleData.timezone,
         },
-        meetings,
-        timezone: ctx.scheduleData.timezone,
+        reads,
     };
 }
 

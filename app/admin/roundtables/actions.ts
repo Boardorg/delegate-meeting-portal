@@ -11,6 +11,7 @@ import {
     type RoundtableRow,
     type RoundtableSeatRow,
 } from "@/lib/db/schema";
+import { contextReads, type CventReads } from "@/lib/cvent/reads";
 import { loadMatchingContext, type MatchingContext } from "@/lib/matching/data";
 import { NO_DELEGATES_MESSAGE } from "@/lib/matching/d2d";
 import { buildAnswerScales } from "@/lib/matching/questions";
@@ -56,7 +57,13 @@ export type RoundtableListRow = {
 };
 
 /** A delegate in the unassigned list. */
-export type DelegateBrief = { delegateId: string; name: string; company: string };
+export type DelegateBrief = {
+    delegateId: string;
+    name: string;
+    company: string;
+    /** From Attendee.email, for the unassigned delegates download. The page doesn't show it. */
+    email: string;
+};
 
 /** A delegate_group slot in Cvent, so admins can check every table is set up. */
 export type CventTable = { timeslotId: string; location: string; day: number; startTime: string; hasRoundtable: boolean };
@@ -68,6 +75,14 @@ export type RoundtablesOverview = {
     cventTables: CventTable[];
     /** Shown before a run when no D2D meetings exist yet. */
     orderWarning: string | null;
+    /** The event's timezone, from the same schedule data as the table times. */
+    timezone: string;
+    /**
+     * Which Cvent reads succeeded.
+     * When one fails, some table times and the unassigned list may be wrong.
+     * The page shows them anyway. The downloads refuse them.
+     */
+    reads: CventReads;
 };
 
 /**
@@ -81,12 +96,13 @@ function unassignedDelegates(ctx: MatchingContext): DelegateBrief[] {
     return ctx.attendees
         .filter((a) => a.role === "delegate" && a.salesforceId && !placed.has(a.salesforceId))
         .filter((a) => roundtableExclusion(a, ctx.counts) === null)
-        .map((a) => ({ delegateId: a.salesforceId, name: a.name, company: a.company }))
+        .map((a) => ({ delegateId: a.salesforceId, name: a.name, company: a.company, email: a.email }))
         .sort((x, y) => x.name.localeCompare(y.name));
 }
 
 /**
  * Loads an event's roundtables, its unassigned delegates and its delegate_group slots in Cvent.
+ * It also gives the event's timezone and says which Cvent reads succeeded, for the downloads.
  *
  * @param {string} eventCode - The event.
  * @returns {Promise<RoundtablesOverview>} The list data.
@@ -142,7 +158,14 @@ export async function listRoundtables(eventCode: string): Promise<RoundtablesOve
 
     let d2d = 0;
     for (const c of ctx.counts.values()) d2d += c.d2d;
-    return { rows, unassigned: unassignedDelegates(ctx), cventTables, orderWarning: roundtableOrderWarning(d2d) };
+    return {
+        rows,
+        unassigned: unassignedDelegates(ctx),
+        cventTables,
+        orderWarning: roundtableOrderWarning(d2d),
+        timezone: ctx.scheduleData.timezone,
+        reads: contextReads(ctx),
+    };
 }
 
 /** Shown when a roundtable run stops because no slot is mapped to delegate_group. */

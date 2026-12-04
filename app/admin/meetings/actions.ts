@@ -10,7 +10,8 @@ import {
     scheduledMeetings,
     type NewScheduledMeeting,
 } from "@/lib/db/schema";
-import { loadAttendees } from "@/lib/attendees/loader";
+import { loadAttendees, loadAttendeesWithStatus } from "@/lib/attendees/loader";
+import type { CventReads } from "@/lib/cvent/reads";
 import { loadEventScheduleData } from "@/lib/cvent/mapper";
 import { getEventAppointments } from "@/lib/cvent/client";
 import { unpushMeetingRows } from "@/lib/cvent/unpush";
@@ -100,13 +101,66 @@ export async function listSponsorsPage(params: {
     sortDir?: "asc" | "desc";
     page?: number;
 }): Promise<SponsorsPage> {
+    // The page still loads when a Cvent read fails, so it ignores reads.
+    let { rows } = await listSponsorRows(params.eventCode);
+
+    // Apply search filter if q is provided. Search matches company, case-insensitive.
+    const q = (params.q ?? "").trim().toLowerCase();
+    if (q) {
+        rows = rows.filter((r) => r.company.toLowerCase().includes(q));
+    }
+
+    // Apply sorting if sortField is provided.
+    const dir = params.sortDir === "asc" ? 1 : -1;
+    rows.sort((a, b) => {
+        switch (params.sortField) {
+            case "tier":
+                return dir * a.sponsorTier.localeCompare(b.sponsorTier);
+            case "requestCount":
+                return dir * (a.requestCount - b.requestCount);
+            case "scheduledCount":
+                return dir * (a.scheduledCount - b.scheduledCount);
+            default:
+                return dir * a.company.localeCompare(b.company);
+        }
+    });
+
+    // Paginate the results.
+    const total = rows.length;
+    const { page, pageSize, pageCount, offset } = paginate(total, params);
+
+    // Return the paginated slice along with totals and metadata.
+    return {
+        rows: rows.slice(offset, offset + pageSize),
+        total,
+        page,
+        pageSize,
+        pageCount,
+    };
+}
+
+/**
+ * Returns every sponsor company for an event, with its request and scheduled meeting counts, in the page's default order (company, A to Z).
+ * The page and the CSV download both build their rows here, so they can't drift apart.
+ * A company's scheduled count includes its Cvent appointments that this database has no meeting for.
+ * When Cvent's appointments can't be read, the counts leave them out and appointmentsRead is false.
+ * When Cvent's attendee lookup fails, there are no rows and attendeesRead is false.
+ * The page shows the rows anyway. The download refuses them, since they would be short.
+ * The list doesn't use the event schedule, so its reads leave that out.
+ *
+ * @param {string} eventCode - The event to list sponsors for.
+ * @returns {Promise<{ rows: SponsorRow[]; reads: Pick<CventReads, "appointmentsRead" | "attendeesRead"> }>} One row per sponsor company, and which Cvent reads succeeded.
+ */
+export async function listSponsorRows(
+    eventCode: string,
+): Promise<{ rows: SponsorRow[]; reads: Pick<CventReads, "appointmentsRead" | "attendeesRead"> }> {
     // Get all attendees, meeting requests, and scheduled meetings for this event in parallel.
-    const [attendees, requestRows, meetingRows, activeAppointments] = await Promise.all([
-        loadAttendees(false, params.eventCode),
+    const [{ attendees, attendeesRead }, requestRows, meetingRows, activeAppointments] = await Promise.all([
+        loadAttendeesWithStatus(false, eventCode),
         db
             .select({ requesterId: meetingRequests.requesterId })
             .from(meetingRequests)
-            .where(eq(meetingRequests.eventCode, params.eventCode)),
+            .where(eq(meetingRequests.eventCode, eventCode)),
         db
             .select({
                 attendeeA: scheduledMeetings.attendeeA,
@@ -114,14 +168,15 @@ export async function listSponsorsPage(params: {
                 cventAppointmentId: scheduledMeetings.cventAppointmentId,
             })
             .from(scheduledMeetings)
-            .where(eq(scheduledMeetings.eventCode, params.eventCode)),
+            .where(eq(scheduledMeetings.eventCode, eventCode)),
         // The list still loads without them when Cvent can't be read.
-        getEventAppointments(params.eventCode).catch((err) => {
+        // Null says they couldn't be read, so the download can refuse.
+        getEventAppointments(eventCode).catch((err) => {
             console.warn(
-                `listSponsorsPage: could not load Cvent appointments for "${params.eventCode}". ` +
+                `listSponsorRows: could not load Cvent appointments for "${eventCode}". ` +
                     `${err instanceof Error ? err.message : String(err)}`,
             );
-            return [];
+            return null;
         }),
     ]);
 
@@ -157,7 +212,7 @@ export async function listSponsorsPage(params: {
             .filter((id): id is string => !!id),
     );
     for (const [accountId, count] of countAppointmentsNotInPortal(
-        activeAppointments,
+        activeAppointments ?? [],
         attendees,
         knownAppointmentIds,
     )) {
@@ -168,7 +223,7 @@ export async function listSponsorsPage(params: {
     const companies = sponsorCompaniesByAccountId(attendees);
 
     // Map companies to SponsorRow, attaching request and scheduled counts.
-    let rows: SponsorRow[] = [...companies.values()].map((c) => {
+    const rows: SponsorRow[] = [...companies.values()].map((c) => {
         const max = companyMaximumMeetings(c);
         return {
             accountId: c.accountId,
@@ -183,38 +238,10 @@ export async function listSponsorsPage(params: {
         };
     });
 
-    // Apply search filter if q is provided. Search matches company, case-insensitive.
-    const q = (params.q ?? "").trim().toLowerCase();
-    if (q) {
-        rows = rows.filter((r) => r.company.toLowerCase().includes(q));
-    }
-
-    // Apply sorting if sortField is provided.
-    const dir = params.sortDir === "asc" ? 1 : -1;
-    rows.sort((a, b) => {
-        switch (params.sortField) {
-            case "tier":
-                return dir * a.sponsorTier.localeCompare(b.sponsorTier);
-            case "requestCount":
-                return dir * (a.requestCount - b.requestCount);
-            case "scheduledCount":
-                return dir * (a.scheduledCount - b.scheduledCount);
-            default:
-                return dir * a.company.localeCompare(b.company);
-        }
-    });
-
-    // Paginate the results.
-    const total = rows.length;
-    const { page, pageSize, pageCount, offset } = paginate(total, params);
-
-    // Return the paginated slice along with totals and metadata.
+    // The page's default order, company A to Z.
     return {
-        rows: rows.slice(offset, offset + pageSize),
-        total,
-        page,
-        pageSize,
-        pageCount,
+        rows: rows.sort((a, b) => a.company.localeCompare(b.company)),
+        reads: { appointmentsRead: activeAppointments !== null, attendeesRead },
     };
 }
 

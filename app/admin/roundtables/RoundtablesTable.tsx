@@ -12,13 +12,15 @@ import MaintenanceReportPanel from "../meetings/MaintenanceReportPanel";
 import type { SyncReport } from "@/lib/cvent/syncReport";
 import type { MaintenanceReport } from "../meetings/actions";
 import RoundtableReportPanel from "./RoundtableReportPanel";
+import { DownloadButton } from "../_components/DownloadButton";
+import { exportHref } from "@/lib/admin/exports/kinds";
 import {
     clearUnsyncedRoundtablesForEvent,
     pushAllRoundtablesForEvent,
     runRoundtablesForEvent,
     unpushAllRoundtablesForEvent,
-    type RoundtablesOverview,
 } from "./actions";
+import type { RoundtablesView } from "./view";
 
 // ---------------------------------------------------------------------------
 // RoundtablesTable: the roundtable list for /admin/roundtables.
@@ -30,7 +32,7 @@ import {
 
 type Props = {
     selectedEvent: string | null;
-    data: RoundtablesOverview;
+    data: RoundtablesView;
     /** The event's IANA timezone, for table times. */
     timezone: string;
 };
@@ -327,6 +329,13 @@ export default function RoundtablesTable({ selectedEvent, data, timezone }: Prop
                 </tbody>
             </table>
 
+            {/* Every roundtable for the event. */}
+            {selectedEvent && (
+                <div className="adm-download-row">
+                    <DownloadButton href={exportHref("roundtables")} />
+                </div>
+            )}
+
             <div style={{ marginTop: 24 }}>
                 <div className="adm-chart-title">Unassigned Delegates ({data.unassigned.length})</div>
                 <p className="adm-help-note">
@@ -354,6 +363,13 @@ export default function RoundtablesTable({ selectedEvent, data, timezone }: Prop
                             ))}
                         </tbody>
                     </table>
+                )}
+
+                {/* The unassigned delegates, with their emails. */}
+                {selectedEvent && (
+                    <div className="adm-download-row">
+                        <DownloadButton href={exportHref("roundtables-unassigned")} />
+                    </div>
                 )}
             </div>
         </div>

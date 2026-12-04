@@ -364,13 +364,32 @@ describe("one delegate's meetings download", () => {
             "With",
             "Company",
             "Not In Cvent",
+            "Host",
             "What They Share",
+            "Score",
+            "Weak Match",
             "Day",
             "Time Slot",
             "Location",
             "Cvent Sync",
             "Source",
         ]);
+    });
+
+    test("AC15: Host, Score and Weak Match match the page's chip, score and marker", () => {
+        expect(valuesOf(columns, d2d)).toMatchObject({ Host: true, Score: 40, "Weak Match": false });
+        expect(valuesOf(columns, { ...d2d, isHost: false, score: 0, weak: true })).toMatchObject({
+            Host: false,
+            Score: 0,
+            "Weak Match": true,
+        });
+        // A Cvent-only D2D row has no host flag and no score, as the page shows no chip and a dash.
+        expect(valuesOf(columns, { ...d2d, isHost: null, score: null, source: "cvent" as const })).toMatchObject({
+            Host: false,
+            Score: null,
+            "Weak Match": false,
+        });
+        expect(toCsv([{ ...d2d, weak: true }], columns).split("\r\n")[1]).toMatch(/^D2D,Bea,B Co,Yes,Yes,Leadership Development,40,Yes,/);
     });
 
     test("AC5: each value matches the table, with a Type column for D2D and S2D", () => {
@@ -391,7 +410,7 @@ describe("one delegate's meetings download", () => {
 
     test("AC5: an S2D meeting is typed S2D and shows nothing they share, as the table shows a dash", () => {
         const s2d = { ...d2d, kind: "s2d" as const, otherName: "Acme", otherCompany: "Sponsor", otherCancelled: false, shared: "", score: null };
-        expect(valuesOf(columns, s2d)).toMatchObject({ Type: "S2D", With: "Acme", Company: "Sponsor", "Not In Cvent": false, "What They Share": null });
+        expect(valuesOf(columns, s2d)).toMatchObject({ Type: "S2D", With: "Acme", Company: "Sponsor", "Not In Cvent": false, "What They Share": null, Score: null });
     });
 });
 

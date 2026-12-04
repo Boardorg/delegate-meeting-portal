@@ -21,8 +21,13 @@ export function delegateMeetingColumns(timeZone: string): CsvColumn<DelegateMeet
         { header: "With", value: (m) => m.otherName },
         { header: "Company", value: (m) => orBlank(m.otherCompany) },
         { header: "Not In Cvent", value: (m) => m.otherCancelled },
-        // The table only shows what they share for a D2D meeting with a score.
+        // The table's "Hosts in Cvent" chip.
+        { header: "Host", value: (m) => m.isHost === true },
+        // The table only shows what they share and the score for a D2D meeting with a score.
         { header: "What They Share", value: (m) => (m.kind === "d2d" && m.score !== null ? orBlank(m.shared) : null) },
+        { header: "Score", value: (m) => (m.kind === "d2d" ? m.score : null) },
+        // The table marks a weak match by highlighting the row.
+        { header: "Weak Match", value: (m) => m.weak },
         { header: "Day", value: (m) => dayCell(m.startTime, timeZone) },
         { header: "Time Slot", value: (m) => timeCell(m.startTime, timeZone) },
         { header: "Location", value: (m) => orBlank(m.location) },

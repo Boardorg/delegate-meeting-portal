@@ -238,7 +238,7 @@ describe("downloads", () => {
         expect(res.headers.get("Content-Disposition")).toBe(
             'attachment; filename="NALES26-delegate-meetings-zoe-o-brien-2026-12-04.csv"',
         );
-        expect((await lines(res))[0]).toBe("Type,With,Company,Not In Cvent,What They Share,Day,Time Slot,Location,Cvent Sync,Source");
+        expect((await lines(res))[0]).toBe("Type,With,Company,Not In Cvent,Host,What They Share,Score,Weak Match,Day,Time Slot,Location,Cvent Sync,Source");
     });
 
     test("each other kind reads its rows for the active event", async () => {

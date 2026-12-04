@@ -13,6 +13,7 @@ const loadAttendees = vi.fn();
 const loadEventScheduleData = vi.fn();
 const getEventSettings = vi.fn();
 const getEventAppointments = vi.fn();
+const getAppointmentsByEvent = vi.fn();
 
 // Every query returns these rows. `.limit()` returns them too.
 let rows: unknown[] = [];
@@ -73,7 +74,7 @@ vi.mock("@/lib/events/settings", () => ({
     getEventSettings: (...a: unknown[]) => getEventSettings(...a),
 }));
 vi.mock("@/lib/cvent/client", () => ({
-    getAppointmentsByEvent: async () => [],
+    getAppointmentsByEvent: (...a: unknown[]) => getAppointmentsByEvent(...a),
     getEventAppointments: (...a: unknown[]) => getEventAppointments(...a),
     cancelAppointment: vi.fn(),
 }));
@@ -210,6 +211,7 @@ beforeEach(() => {
     rows = [];
     loadAttendees.mockResolvedValue(ATTENDEES);
     getEventSettings.mockResolvedValue({ boothLocations: null });
+    getAppointmentsByEvent.mockResolvedValue([]);
     getEventAppointments.mockResolvedValue([]);
     loadEventScheduleData.mockResolvedValue({
         timeslots: TIMESLOTS,
@@ -299,6 +301,30 @@ describe("getMeetingDetail — appointments only in Cvent", () => {
     test("AC16: the all-sponsors list says when Cvent's appointment list can't be read", async () => {
         rows = [lakesideMeeting("b3-10", "b3")];
         getEventAppointments.mockRejectedValue(new Error("Cvent down"));
+
+        const all = await listAllSponsorMeetingRows("NALES");
+
+        expect(all.rows.map((m) => m.id)).toEqual(["m1"]);
+        expect(all.appointmentsRead).toBe(false);
+    });
+
+    test("AC18: the company page loads with the portal's meetings when getAppointmentsByEvent fails", async () => {
+        loadAttendees.mockResolvedValue([...ATTENDEES, WHITNEY]);
+        rows = [{ ...lakesideMeeting("b3-10", "b3"), cventAppointmentId: "appt-here" }];
+        getEventAppointments.mockResolvedValue(APPOINTMENTS);
+        getAppointmentsByEvent.mockRejectedValue(new Error("Cvent down"));
+
+        const detail = await getMeetingDetail({ sponsorId: "acct-lake", eventCode: "NALES" });
+
+        // The pushed meeting falls back to its slot's time and location.
+        expect(detail?.meetings[0]).toMatchObject({ id: "m1", startTime: "2026-11-10T10:00:00.000Z", location: "Booth 3" });
+        expect(detail?.sponsor.name).toBe("acct-lake");
+        expect(detail?.appointmentsRead).toBe(false);
+    });
+
+    test("AC16: the all-sponsors list says appointments weren't read when getAppointmentsByEvent alone fails", async () => {
+        rows = [lakesideMeeting("b3-10", "b3")];
+        getAppointmentsByEvent.mockRejectedValue(new Error("Cvent down"));
 
         const all = await listAllSponsorMeetingRows("NALES");
 

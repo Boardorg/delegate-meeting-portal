@@ -809,7 +809,6 @@
 }
 .adm-help-note {
     margin-top: 12px;
-    margin-bottom: 12px;
     padding: 10px 14px;
     background: var(--s2);
     border: 1px solid var(--border);
@@ -1071,4 +1070,9 @@
 /* Search box above a list searched in the browser (app/admin/_components/SearchedList.tsx). */
 .adm-list-search {
     margin-bottom: 8px;
+}
+
+/* The Roundtables pages put space below their help notes, so they don't sit against the search box or table under them. */
+.adm-roundtables .adm-help-note {
+    margin-bottom: 12px;
 }

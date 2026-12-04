@@ -135,7 +135,7 @@ export default function RoundtablesTable({ selectedEvent, data, timezone }: Prop
     const missing = data.cventTables.filter((t) => !t.hasRoundtable).length;
 
     return (
-        <div className="adm-page">
+        <div className="adm-page adm-roundtables">
             <div className="adm-page-head">
                 <h1 className="adm-page-title">Roundtables</h1>
             </div>

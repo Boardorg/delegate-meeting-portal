@@ -145,7 +145,7 @@ export default function RoundtableDetailView({ detail, eventCode }: { detail: Ro
     }
 
     return (
-        <div className="adm-page">
+        <div className="adm-page adm-roundtables">
             <nav className="adm-breadcrumb">
                 <Link href="/admin/roundtables">Roundtables</Link>
                 <span className="adm-breadcrumb-sep">›</span>

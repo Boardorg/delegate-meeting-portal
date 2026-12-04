@@ -88,6 +88,7 @@ beforeEach(() => {
     vi.setSystemTime(new Date("2026-12-04T12:00:00Z"));
     isAdminViewer.mockResolvedValue(true);
     getActiveEventCode.mockResolvedValue("NALES26");
+    loadEventScheduleData.mockResolvedValue({ timezone: "UTC" });
 });
 
 afterEach(() => {
@@ -179,6 +180,32 @@ describe("downloads", () => {
         const csv = await lines(res);
         expect(csv[0]).toBe("Requester,Requester Not In Cvent,Target,Target Company,Target Not In Cvent,Interest Level,Created,Updated");
         expect(csv).toHaveLength(2);
+    });
+
+    test("AC13: the requests download writes Created and Updated in the event's timezone", async () => {
+        loadEventScheduleData.mockResolvedValue({ timezone: "America/Chicago" });
+        listRequestRows.mockResolvedValue([
+            {
+                id: 1,
+                requesterId: "acct-1",
+                targetId: "d1",
+                requesterName: "Acme",
+                requesterCompany: "Acme",
+                targetName: "Dee",
+                targetCompany: "Globex",
+                requesterCancelled: false,
+                targetCancelled: false,
+                rank: 5,
+                createdAt: new Date("2026-01-01T12:00:00Z"),
+                updatedAt: new Date("2026-01-02T12:00:00Z"),
+            },
+        ]);
+
+        const csv = await lines(await download("requests"));
+
+        // 12:00 UTC is 6:00 AM in Chicago. The cells hold a comma, so they are quoted.
+        expect(loadEventScheduleData).toHaveBeenCalledWith("NALES26");
+        expect(csv[1]).toMatch(/,"1\/1\/2026, 6:00\sAM","1\/2\/2026, 6:00\sAM"$/);
     });
 
     test("AC11: one company's download names the company in the file and fills Sponsor Company", async () => {

@@ -9,14 +9,23 @@ import { orBlank } from "./cells";
 // To add a column, add one entry to the array.
 // ---------------------------------------------------------------------------
 
-/** The requests download's columns, in order. */
-export const REQUEST_COLUMNS: CsvColumn<RequestRow>[] = [
-    { header: "Requester", value: (r) => r.requesterName },
-    { header: "Requester Not In Cvent", value: (r) => r.requesterCancelled },
-    { header: "Target", value: (r) => r.targetName },
-    { header: "Target Company", value: (r) => orBlank(r.targetCompany) },
-    { header: "Target Not In Cvent", value: (r) => r.targetCancelled },
-    { header: "Interest Level", value: (r) => r.rank },
-    { header: "Created", value: (r) => fmtDateTime(r.createdAt) },
-    { header: "Updated", value: (r) => fmtDateTime(r.updatedAt) },
-];
+/**
+ * The requests download's columns, in order.
+ * The page shows Created and Updated in each admin's browser timezone, which a server can't know.
+ * The file uses the event's timezone instead, like every other date and time column.
+ *
+ * @param {string} timeZone - The event's IANA timezone.
+ * @returns {CsvColumn<RequestRow>[]} The columns.
+ */
+export function requestColumns(timeZone: string): CsvColumn<RequestRow>[] {
+    return [
+        { header: "Requester", value: (r) => r.requesterName },
+        { header: "Requester Not In Cvent", value: (r) => r.requesterCancelled },
+        { header: "Target", value: (r) => r.targetName },
+        { header: "Target Company", value: (r) => orBlank(r.targetCompany) },
+        { header: "Target Not In Cvent", value: (r) => r.targetCancelled },
+        { header: "Interest Level", value: (r) => r.rank },
+        { header: "Created", value: (r) => fmtDateTime(r.createdAt, timeZone) },
+        { header: "Updated", value: (r) => fmtDateTime(r.updatedAt, timeZone) },
+    ];
+}

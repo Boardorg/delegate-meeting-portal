@@ -2,7 +2,7 @@ import type { NextRequest } from "next/server";
 import { getActiveEventCode, isAdminViewer } from "@/lib/admin/globalState";
 import { toCsv } from "@/lib/admin/csv";
 import { exportFilename, parseExportRequest, type ExportRequest } from "@/lib/admin/exports/kinds";
-import { REQUEST_COLUMNS } from "@/lib/admin/exports/requests";
+import { requestColumns } from "@/lib/admin/exports/requests";
 import { SPONSOR_COLUMNS } from "@/lib/admin/exports/sponsors";
 import { sponsorMeetingColumns } from "@/lib/admin/exports/sponsorMeetings";
 import { DELEGATE_COLUMNS } from "@/lib/admin/exports/delegates";
@@ -57,8 +57,11 @@ function textResponse(status: number, message: string): Response {
  */
 async function buildExport(request: ExportRequest, eventCode: string): Promise<BuiltExport | null> {
     switch (request.kind) {
-        case "requests":
-            return { csv: toCsv(await listRequestRows(eventCode), REQUEST_COLUMNS) };
+        case "requests": {
+            // Created and Updated are in the event's timezone, since a server can't know the admin's.
+            const [rows, schedule] = await Promise.all([listRequestRows(eventCode), loadEventScheduleData(eventCode)]);
+            return { csv: toCsv(rows, requestColumns(schedule.timezone)) };
+        }
         case "sponsors":
             return { csv: toCsv(await listSponsorRows(eventCode), SPONSOR_COLUMNS) };
         case "sponsor-meetings": {

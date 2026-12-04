@@ -1,6 +1,5 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, afterEach } from "vitest";
 import { toCsv, type CsvColumn, type CsvValue } from "@/lib/admin/csv";
-import { fmtDateTime } from "@/lib/format";
 import type { RequestRow } from "@/app/admin/requests/actions";
 import type { SponsorRow } from "@/app/admin/meetings/actions";
 import type { SponsorMeetingRow } from "@/app/admin/meetings/[sponsorId]/meetingRows";
@@ -8,7 +7,7 @@ import type { DelegateRow } from "@/app/admin/delegate-meetings/actions";
 import type { D2DMeetingRow } from "@/app/admin/delegate-meetings/meetingRows";
 import type { DelegateMeetingRow } from "@/app/admin/delegate-meetings/[delegateId]/actions";
 import type { DelegateBrief, RoundtableListRow } from "@/app/admin/roundtables/actions";
-import { REQUEST_COLUMNS } from "./requests";
+import { requestColumns } from "./requests";
 import { SPONSOR_COLUMNS } from "./sponsors";
 import { sponsorMeetingColumns } from "./sponsorMeetings";
 import { DELEGATE_COLUMNS } from "./delegates";
@@ -63,8 +62,10 @@ describe("requests download", () => {
         updatedAt: new Date("2026-01-02T12:00:00Z"),
     };
 
+    const columns = requestColumns(TZ);
+
     test("AC5: has the spec's columns in order", () => {
-        expect(headers(REQUEST_COLUMNS)).toEqual([
+        expect(headers(columns)).toEqual([
             "Requester",
             "Requester Not In Cvent",
             "Target",
@@ -76,19 +77,46 @@ describe("requests download", () => {
         ]);
     });
 
-    test("AC5: each value matches the table, with flag chips as Yes or blank and dates as the page formats them", () => {
-        expect(valuesOf(REQUEST_COLUMNS, row)).toEqual({
+    test("AC5: each value matches the table, with flag chips as Yes or blank", () => {
+        expect(valuesOf(columns, row)).toMatchObject({
             Requester: "Acme",
             "Requester Not In Cvent": true,
             Target: "Dee",
             "Target Company": null,
             "Target Not In Cvent": false,
             "Interest Level": 4,
-            Created: fmtDateTime(row.createdAt),
-            Updated: fmtDateTime(row.updatedAt),
         });
         // The flags come out as Yes and an empty cell.
-        expect(toCsv([row], REQUEST_COLUMNS).split("\r\n")[1]).toMatch(/^Acme,Yes,Dee,,,4,/);
+        expect(toCsv([row], columns).split("\r\n")[1]).toMatch(/^Acme,Yes,Dee,,,4,/);
+    });
+
+    describe("AC13: Created and Updated are in the event's timezone, whatever the server's is", () => {
+        const serverTz = process.env.TZ;
+
+        afterEach(() => {
+            // Node rereads TZ when it changes, so put the real one back.
+            if (serverTz === undefined) delete process.env.TZ;
+            else process.env.TZ = serverTz;
+        });
+
+        for (const server of ["UTC", "Asia/Tokyo", "Pacific/Kiritimati"]) {
+            test(`on a server in ${server}`, () => {
+                process.env.TZ = server;
+
+                // 12:00 UTC is 6:00 AM in Chicago, the event's timezone.
+                const values = valuesOf(requestColumns(TZ), row);
+
+                expect(values.Created).toMatch(/^1\/1\/2026, 6:00\sAM$/);
+                expect(values.Updated).toMatch(/^1\/2\/2026, 6:00\sAM$/);
+            });
+        }
+
+        test("another event's timezone gives another time", () => {
+            process.env.TZ = "America/Chicago";
+
+            // 12:00 UTC is 9:00 PM the same day in Tokyo.
+            expect(valuesOf(requestColumns("Asia/Tokyo"), row).Created).toMatch(/^1\/1\/2026, 9:00\sPM$/);
+        });
     });
 });
 

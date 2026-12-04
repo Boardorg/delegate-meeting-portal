@@ -12,6 +12,7 @@ import MaintenanceReportPanel from "../meetings/MaintenanceReportPanel";
 import type { SyncReport } from "@/lib/cvent/syncReport";
 import type { MaintenanceReport } from "../meetings/actions";
 import RoundtableReportPanel from "./RoundtableReportPanel";
+import { ListPagination, ListSearch, useSearchedList } from "../_components/SearchedList";
 import {
     clearUnsyncedRoundtablesForEvent,
     pushAllRoundtablesForEvent,
@@ -52,6 +53,8 @@ export default function RoundtablesTable({ selectedEvent, data, timezone }: Prop
     const [syncReport, setSyncReport] = useState<SyncReport | null>(null);
     const [maintenanceReport, setMaintenanceReport] = useState<MaintenanceReport | null>(null);
     const [isPending, startTransition] = useTransition();
+    // The unassigned list can run to hundreds of delegates, so it is searched and paged.
+    const unassigned = useSearchedList(data.unassigned);
 
     /** Runs roundtable grouping. A stopped run keeps the confirmation open with its message. */
     function handleRun() {
@@ -333,27 +336,35 @@ export default function RoundtablesTable({ selectedEvent, data, timezone }: Prop
                     Delegates with no meetings who have no seat and aren&apos;t an alternate. Open a table to seat
                     one of them.
                 </p>
+                {data.unassigned.length > 0 && (
+                    <ListSearch query={unassigned.query} setQuery={unassigned.setQuery} />
+                )}
                 {data.unassigned.length === 0 ? (
                     <div className="adm-empty">No one is unassigned.</div>
+                ) : unassigned.total === 0 ? (
+                    <div className="adm-empty">No one matches your search.</div>
                 ) : (
-                    <table className="adm-table">
-                        <thead>
-                            <tr>
-                                <th>Delegate</th>
-                                <th>Company</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {data.unassigned.map((u) => (
-                                <tr key={u.delegateId} className="adm-row">
-                                    <td>
-                                        <div className="adm-party-name">{u.name}</div>
-                                    </td>
-                                    <td>{u.company || "—"}</td>
+                    <>
+                        <table className="adm-table">
+                            <thead>
+                                <tr>
+                                    <th>Delegate</th>
+                                    <th>Company</th>
                                 </tr>
-                            ))}
-                        </tbody>
-                    </table>
+                            </thead>
+                            <tbody>
+                                {unassigned.rows.map((u) => (
+                                    <tr key={u.delegateId} className="adm-row">
+                                        <td>
+                                            <div className="adm-party-name">{u.name}</div>
+                                        </td>
+                                        <td>{u.company || "—"}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                        <ListPagination list={unassigned} setPage={unassigned.setPage} noun="delegate" />
+                    </>
                 )}
             </div>
         </div>

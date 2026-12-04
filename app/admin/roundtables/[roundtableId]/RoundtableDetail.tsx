@@ -8,6 +8,7 @@ import { StatChip } from "../../meetings/_components/StatChip";
 import { ConfirmModal } from "../../meetings/_components/ConfirmModal";
 import { SyncChip } from "../../meetings/_components/MeetingChips";
 import SyncReportPanel from "../../meetings/SyncReportPanel";
+import { ListPagination, ListSearch, useSearchedList } from "../../_components/SearchedList";
 import { DEFAULT_ROUNDTABLE_DESCRIPTION, resetRoundtableDescription } from "@/lib/matching/roundtables";
 import type { SyncReport } from "@/lib/cvent/syncReport";
 import {
@@ -54,6 +55,8 @@ export default function RoundtableDetailView({ detail, eventCode }: { detail: Ro
     const [unpushError, setUnpushError] = useState<string | null>(null);
     const textChanged = theme !== table.themeTitle || description !== table.description;
     const [isPending, startTransition] = useTransition();
+    // The unassigned list can run to hundreds of delegates, so it is searched and paged.
+    const unassigned = useSearchedList(detail.unassigned);
 
     /**
      * Runs a move. A refusal shows its message, and warnings open a confirmation.
@@ -317,55 +320,63 @@ export default function RoundtableDetailView({ detail, eventCode }: { detail: Ro
                 Unassigned ({detail.unassigned.length})
             </div>
             <p className="adm-help-note">Delegates with no meetings who have no seat anywhere, best fit with this table first.</p>
+            {detail.unassigned.length > 0 && (
+                <ListSearch query={unassigned.query} setQuery={unassigned.setQuery} />
+            )}
             {detail.unassigned.length === 0 ? (
                 <div className="adm-empty">No one is unassigned.</div>
+            ) : unassigned.total === 0 ? (
+                <div className="adm-empty">No one matches your search.</div>
             ) : (
-                <table className="adm-table">
-                    <thead>
-                        <tr>
-                            <th>Delegate</th>
-                            <th>Company</th>
-                            <th>What They Share With This Table</th>
-                            <th className="adm-actions-col">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {detail.unassigned.map((u) => (
-                            <tr key={u.delegateId} className="adm-row">
-                                <td>
-                                    <div className="adm-party-name">{u.name}</div>
-                                </td>
-                                <td>{u.company || "—"}</td>
-                                <td>
-                                    <span className="adm-text-sm-muted">
-                                        {u.reason}
-                                        <span className="adm-mono-dim"> · {u.score}</span>
-                                    </span>
-                                </td>
-                                <td className="adm-actions-cell">
-                                    <div className="adm-actions-inner">
-                                        <button
-                                            type="button"
-                                            className="adm-btn adm-btn-primary"
-                                            disabled={isPending}
-                                            onClick={() => move(u.delegateId, { roundtableId: table.id, role: "seated" })}
-                                        >
-                                            Seat Here
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="adm-btn"
-                                            disabled={isPending}
-                                            onClick={() => move(u.delegateId, { roundtableId: table.id, role: "alternate" })}
-                                        >
-                                            Add as Alternate
-                                        </button>
-                                    </div>
-                                </td>
+                <>
+                    <table className="adm-table">
+                        <thead>
+                            <tr>
+                                <th>Delegate</th>
+                                <th>Company</th>
+                                <th>What They Share With This Table</th>
+                                <th className="adm-actions-col">Actions</th>
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            {unassigned.rows.map((u) => (
+                                <tr key={u.delegateId} className="adm-row">
+                                    <td>
+                                        <div className="adm-party-name">{u.name}</div>
+                                    </td>
+                                    <td>{u.company || "—"}</td>
+                                    <td>
+                                        <span className="adm-text-sm-muted">
+                                            {u.reason}
+                                            <span className="adm-mono-dim"> · {u.score}</span>
+                                        </span>
+                                    </td>
+                                    <td className="adm-actions-cell">
+                                        <div className="adm-actions-inner">
+                                            <button
+                                                type="button"
+                                                className="adm-btn adm-btn-primary"
+                                                disabled={isPending}
+                                                onClick={() => move(u.delegateId, { roundtableId: table.id, role: "seated" })}
+                                            >
+                                                Seat Here
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="adm-btn"
+                                                disabled={isPending}
+                                                onClick={() => move(u.delegateId, { roundtableId: table.id, role: "alternate" })}
+                                            >
+                                                Add as Alternate
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    <ListPagination list={unassigned} setPage={unassigned.setPage} noun="delegate" busy={isPending} />
+                </>
             )}
 
             {confirmUnpush && (

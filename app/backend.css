@@ -1066,3 +1066,8 @@
     font-size: 12px;
     color: var(--red, #b92025);
 }
+
+/* Search box above a list searched in the browser (app/admin/_components/SearchedList.tsx). */
+.adm-list-search {
+    margin-bottom: 8px;
+}

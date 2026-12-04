@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// DownloadButton — a link that downloads one admin CSV file.
+// DownloadButton: a link that downloads one admin CSV file.
 //
 // It points at the download route, /admin/export/[kind], which serves the
 // whole list for the active event. It sits below its table.

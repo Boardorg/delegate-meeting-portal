@@ -3,7 +3,7 @@
 import { useRef } from "react";
 
 // ---------------------------------------------------------------------------
-// DownloadMenu — a "Download ▾" button that opens a list of CSV downloads.
+// DownloadMenu: a "Download ▾" button that opens a list of CSV downloads.
 //
 // Built on native <details> and <summary>, so it needs no dropdown library.
 // Choosing a link starts its download and closes the menu.

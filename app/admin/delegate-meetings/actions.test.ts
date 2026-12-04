@@ -43,7 +43,7 @@ vi.mock("@/lib/cvent/unpush", () => ({
     unpushMeetingRows: vi.fn(async () => ({ unpushed: 0, alreadyGone: 0, failures: [], notes: [] })),
 }));
 
-import { clearUnsyncedD2DForEvent, listDelegatesPage, runD2DForEvent, unpushAllD2DForEvent } from "./actions";
+import { clearUnsyncedD2DForEvent, listDelegateRows, listDelegatesPage, runD2DForEvent, unpushAllD2DForEvent } from "./actions";
 import { NO_D2D_SLOTS_MESSAGE } from "@/lib/matching/d2d";
 
 /**
@@ -307,6 +307,52 @@ describe("D2D bulk actions only touch D2D meetings", () => {
         const cond = selectWhere.mock.calls[0][0];
         expect(sqlParams(cond)).toEqual(["EVT", "portal", "delegate_delegate"]);
         expect(sqlText(cond)).toContain('"cvent_appointment_id" is not null');
+    });
+});
+
+describe("listDelegateRows", () => {
+    /**
+     * Builds matching data with 30 eligible delegates whose names are out of order, so the rows span two pages.
+     *
+     * @returns {MatchingContext} The data.
+     */
+    function thirtyDelegates(): MatchingContext {
+        const attendees = Array.from({ length: 30 }, (_, i) => ({
+            ...delegate(`d${i}`),
+            name: `Delegate ${String((i * 7) % 30).padStart(2, "0")}`,
+        }));
+        return { ...context([], []), attendees };
+    }
+
+    test("AC6: returns every delegate row for the event, sorted by name as the page is by default", async () => {
+        loadMatchingContext.mockResolvedValue(thirtyDelegates());
+
+        const rows = await listDelegateRows("EVT");
+
+        expect(rows).toHaveLength(30);
+        const names = rows.map((r) => r.name);
+        expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    });
+
+    test("AC6: the page function returns the same rows a page at a time", async () => {
+        loadMatchingContext.mockResolvedValue(thirtyDelegates());
+        const all = await listDelegateRows("EVT");
+
+        const first = await listDelegatesPage({ eventCode: "EVT" });
+        const second = await listDelegatesPage({ eventCode: "EVT", page: 2 });
+
+        expect(first).toMatchObject({ total: 30, page: 1, pageSize: 25, pageCount: 2 });
+        expect([...first.rows, ...second.rows]).toEqual(all);
+    });
+
+    test("AC6: the page function still searches and sorts", async () => {
+        loadMatchingContext.mockResolvedValue(thirtyDelegates());
+
+        const page = await listDelegatesPage({ eventCode: "EVT", q: "delegate 1", sortDir: "desc" });
+
+        expect(page.rows.map((r) => r.name)).toEqual(
+            Array.from({ length: 10 }, (_, i) => `Delegate 1${9 - i}`),
+        );
     });
 });
 

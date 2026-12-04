@@ -65,6 +65,7 @@ vi.mock("@/lib/events/settings", () => ({
 import {
     clearUnsyncedForEvent,
     countBoothProblemsForEvent,
+    listSponsorRows,
     listSponsorsPage,
     pushAllForEvent,
     runSchedulerForEvent,
@@ -556,6 +557,56 @@ describe("listSponsorsPage — appointments only in Cvent", () => {
         const page = await listSponsorsPage({ eventCode: "EVT" });
 
         expect(page.rows.find((r) => r.company === "Acme")?.scheduledCount).toBe(1);
+    });
+});
+
+describe("listSponsorRows", () => {
+    /**
+     * Loads 30 sponsor companies with names out of order, so the rows span two pages and need sorting.
+     */
+    function thirtyCompanies(): void {
+        loadAttendees.mockResolvedValue(
+            Array.from({ length: 30 }, (_, i) =>
+                att({
+                    salesforceId: `s${i}`,
+                    role: "sponsor",
+                    accountId: `acct-${i}`,
+                    company: `Company ${String((i * 7) % 30).padStart(2, "0")}`,
+                }),
+            ),
+        );
+    }
+
+    test("AC6: returns every sponsor company for the event, sorted by company as the page is by default", async () => {
+        thirtyCompanies();
+
+        const rows = await listSponsorRows("EVT");
+
+        expect(rows).toHaveLength(30);
+        const names = rows.map((r) => r.company);
+        expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+    });
+
+    test("AC6: the page function returns the same rows a page at a time, in the page's default sort", async () => {
+        thirtyCompanies();
+        const all = await listSponsorRows("EVT");
+
+        // The page asks for company A to Z by default.
+        const first = await listSponsorsPage({ eventCode: "EVT", sortField: "company", sortDir: "asc" });
+        const second = await listSponsorsPage({ eventCode: "EVT", sortField: "company", sortDir: "asc", page: 2 });
+
+        expect(first).toMatchObject({ total: 30, page: 1, pageSize: 25, pageCount: 2 });
+        expect([...first.rows, ...second.rows]).toEqual(all);
+    });
+
+    test("AC6: the page function still searches, and sorts Z to A when no direction is given, as before", async () => {
+        thirtyCompanies();
+
+        const page = await listSponsorsPage({ eventCode: "EVT", q: "company 1" });
+
+        expect(page.rows.map((r) => r.company)).toEqual(
+            Array.from({ length: 10 }, (_, i) => `Company 1${9 - i}`),
+        );
     });
 });
 

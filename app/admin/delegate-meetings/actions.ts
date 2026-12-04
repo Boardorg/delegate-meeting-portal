@@ -120,17 +120,7 @@ export async function listDelegatesPage(params: {
     sortDir?: "asc" | "desc";
     page?: number;
 }): Promise<DelegatesPage> {
-    const ctx = await loadMatchingContext(params.eventCode);
-
-    const ids = new Set<string>();
-    for (const a of ctx.attendees) {
-        if (a.role === "delegate" && a.salesforceId && !matchExclusion(ctx, a)) ids.add(a.salesforceId);
-    }
-    for (const [id, c] of ctx.counts) if (c.d2d > 0) ids.add(id);
-
-    let rows = [...ids]
-        .map((id) => delegateRow(ctx, id))
-        .filter((r): r is DelegateRow => !!r);
+    let rows = await listDelegateRows(params.eventCode);
 
     // Search matches the name or company, case-insensitive.
     const q = (params.q ?? "").trim().toLowerCase();
@@ -155,6 +145,29 @@ export async function listDelegatesPage(params: {
     const total = rows.length;
     const { page, pageSize, pageCount, offset } = paginate(total, params);
     return { rows: rows.slice(offset, offset + pageSize), total, page, pageSize, pageCount };
+}
+
+/**
+ * Returns every delegate row for an event, in the page's default order (name, A to Z).
+ * The list has every delegate who can be matched for D2D, plus anyone else who already has a D2D meeting.
+ * The page and the CSV download both build their rows here, so they can't drift apart.
+ *
+ * @param {string} eventCode - The event.
+ * @returns {Promise<DelegateRow[]>} Every row.
+ */
+export async function listDelegateRows(eventCode: string): Promise<DelegateRow[]> {
+    const ctx = await loadMatchingContext(eventCode);
+
+    const ids = new Set<string>();
+    for (const a of ctx.attendees) {
+        if (a.role === "delegate" && a.salesforceId && !matchExclusion(ctx, a)) ids.add(a.salesforceId);
+    }
+    for (const [id, c] of ctx.counts) if (c.d2d > 0) ids.add(id);
+
+    return [...ids]
+        .map((id) => delegateRow(ctx, id))
+        .filter((r): r is DelegateRow => !!r)
+        .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /**

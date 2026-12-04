@@ -147,44 +147,7 @@ export async function listRequestsPage(
     const sortDir = params.sortDir ?? "asc";
     const q = (params.q ?? "").trim().toLowerCase();
 
-    // Check if we're in mock mode and get the requests from the JSON file.
-    const isMock = process.env.USE_MOCK === "true";
-    const mockPath = `${process.cwd()}/data/mock/requests.json`;
-
-    const [rows, attendees] = await Promise.all([
-        isMock
-            ? loadMockRequests(mockPath)
-            : db.select().from(meetingRequests).where(eq(meetingRequests.eventCode, params.eventCode)),
-        loadAttendees(false, params.eventCode),
-    ]);
-
-    // The requester is a party id: a company Account id on the sponsor side (or
-    // a delegate salesforceId when a delegate initiated it). Resolve it via the
-    // company map first, then the per-attendee map. The target is a delegate.
-    const bySalesforceId = new Map(
-        attendees.filter((a) => a.salesforceId).map((a) => [a.salesforceId, a]),
-    );
-    const companies = sponsorCompaniesByAccountId(attendees);
-
-    // Enrich with names + company (falling back to the raw id when unresolved).
-    let enriched: RequestRow[] = rows.map((r) => {
-        const requester = resolvePartyName(r.requesterId, companies, bySalesforceId);
-        const target = bySalesforceId.get(r.targetId);
-        return {
-            id: Number(r.id),
-            requesterId: r.requesterId,
-            targetId: r.targetId,
-            requesterName: requester?.name || r.requesterId,
-            requesterCompany: requester?.company ?? "",
-            targetName: target?.name || r.targetId,
-            targetCompany: target?.company ?? "",
-            requesterCancelled: isPartyCancelled(r.requesterId, companies, bySalesforceId),
-            targetCancelled: !!target?.cventCancelled,
-            rank: r.rank,
-            createdAt: r.createdAt,
-            updatedAt: r.updatedAt,
-        };
-    });
+    let enriched = await listRequestRows(params.eventCode);
 
     if (q) {
         enriched = enriched.filter(
@@ -211,6 +174,58 @@ export async function listRequestsPage(
         pageSize,
         pageCount,
     };
+}
+
+/**
+ * Returns every request for an event with its names resolved, in the page's
+ * default order (requester name, A to Z). The page and the CSV download both
+ * build their rows here, so they can't drift apart.
+ *
+ * @param {string} eventCode - The event to list requests for.
+ * @returns {Promise<RequestRow[]>} Every enriched request for the event.
+ */
+export async function listRequestRows(eventCode: string): Promise<RequestRow[]> {
+    // Check if we're in mock mode and get the requests from the JSON file.
+    const isMock = process.env.USE_MOCK === "true";
+    const mockPath = `${process.cwd()}/data/mock/requests.json`;
+
+    const [rows, attendees] = await Promise.all([
+        isMock
+            ? loadMockRequests(mockPath)
+            : db.select().from(meetingRequests).where(eq(meetingRequests.eventCode, eventCode)),
+        loadAttendees(false, eventCode),
+    ]);
+
+    // The requester is a party id: a company Account id on the sponsor side (or
+    // a delegate salesforceId when a delegate initiated it). Resolve it via the
+    // company map first, then the per-attendee map. The target is a delegate.
+    const bySalesforceId = new Map(
+        attendees.filter((a) => a.salesforceId).map((a) => [a.salesforceId, a]),
+    );
+    const companies = sponsorCompaniesByAccountId(attendees);
+
+    // Enrich with names + company (falling back to the raw id when unresolved).
+    const enriched: RequestRow[] = rows.map((r) => {
+        const requester = resolvePartyName(r.requesterId, companies, bySalesforceId);
+        const target = bySalesforceId.get(r.targetId);
+        return {
+            id: Number(r.id),
+            requesterId: r.requesterId,
+            targetId: r.targetId,
+            requesterName: requester?.name || r.requesterId,
+            requesterCompany: requester?.company ?? "",
+            targetName: target?.name || r.targetId,
+            targetCompany: target?.company ?? "",
+            requesterCancelled: isPartyCancelled(r.requesterId, companies, bySalesforceId),
+            targetCancelled: !!target?.cventCancelled,
+            rank: r.rank,
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt,
+        };
+    });
+
+    // The page's default order, requester name A to Z.
+    return enriched.sort((a, b) => compareRows(a, b, "requesterName"));
 }
 
 // ---------------------------------------------------------------------------

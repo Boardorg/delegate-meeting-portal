@@ -19,8 +19,8 @@ import {
     pushAllRoundtablesForEvent,
     runRoundtablesForEvent,
     unpushAllRoundtablesForEvent,
-    type RoundtablesOverview,
 } from "./actions";
+import type { RoundtablesView } from "./view";
 
 // ---------------------------------------------------------------------------
 // RoundtablesTable: the roundtable list for /admin/roundtables.
@@ -32,7 +32,7 @@ import {
 
 type Props = {
     selectedEvent: string | null;
-    data: RoundtablesOverview;
+    data: RoundtablesView;
     /** The event's IANA timezone, for table times. */
     timezone: string;
 };

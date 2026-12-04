@@ -12,13 +12,11 @@ import {
     parseCventError,
     type SyncReport,
 } from "@/lib/cvent/syncReport";
-import { getSyncStatus, type SyncStatus } from "@/lib/cvent/syncStatus";
-import { sponsorCompaniesByAccountId } from "@/lib/attendees/companies";
+import type { SyncStatus } from "@/lib/cvent/syncStatus";
 import { loadMatchingContext, type MatchingContext } from "@/lib/matching/data";
 import { d2dExclusion, startMs, totalMeetingCap, type D2DExclusion } from "@/lib/matching/d2d";
-import { buildAnswerScales } from "@/lib/matching/questions";
 import { seatedDelegateIds } from "@/lib/matching/delegateMeetings";
-import { explainMatch, scorePair } from "@/lib/matching/score";
+import { buildDelegateMeetingRows } from "../meetingRows";
 import {
     bookedIntervals,
     buildSlotOptions,
@@ -98,93 +96,8 @@ export async function getDelegateMeetingDetail(params: {
     const me = ctx.attendees.find((a) => a.salesforceId === params.delegateId && a.role === "delegate");
     if (!me) return null;
 
-    const byId = new Map(ctx.attendees.map((a) => [a.salesforceId, a]));
-    const companies = sponsorCompaniesByAccountId(ctx.attendees);
-    const appointmentById = new Map((ctx.appointments ?? []).filter((a) => a.id).map((a) => [a.id!, a]));
-    const scales = buildAnswerScales(ctx.attendees.filter((a) => a.role === "delegate").map((a) => a.profile));
-    const { locationById } = ctx.scheduleData;
-    const timeslotById = ctx.slotById;
-
-    const meetings: DelegateMeetingRow[] = [];
-    for (const r of ctx.rows) {
-        const isD2D = r.kind === "delegate_delegate";
-        const mine = isD2D ? r.attendeeA === me.salesforceId || r.attendeeB === me.salesforceId : r.attendeeB === me.salesforceId;
-        if (!mine) continue;
-        const ts = timeslotById.get(r.timeslotId);
-        // A pushed meeting's slot can be missing from Cvent's list, so fall back to its appointment.
-        const appt = r.cventAppointmentId ? appointmentById.get(r.cventAppointmentId) : undefined;
-        const base = {
-            id: r.id,
-            timeslotId: r.timeslotId,
-            startTime: ts?.startTime ?? appt?.startTime ?? null,
-            endTime: ts?.endTime ?? null,
-            location: (r.locationId ? locationById.get(r.locationId)?.name : undefined) ?? appt?.locationName ?? null,
-            syncStatus: getSyncStatus(r),
-            source: r.source as MeetingSource,
-        };
-        if (isD2D) {
-            const other = byId.get(r.attendeeA === me.salesforceId ? r.attendeeB : r.attendeeA);
-            const score = other ? scorePair(me.profile, other.profile, ctx.settings.d2d.questions, scales) : null;
-            meetings.push({
-                ...base,
-                kind: "d2d",
-                otherName: other?.name ?? (r.attendeeA === me.salesforceId ? r.attendeeB : r.attendeeA),
-                otherCompany: other?.company ?? "",
-                otherCancelled: !!other?.cventCancelled,
-                isHost: r.attendeeA === me.salesforceId,
-                shared: score ? explainMatch(score.shared) : "",
-                score: score?.score ?? null,
-                weak: !!score && score.score < ctx.settings.d2d.minScore,
-                readOnly: false,
-            });
-        } else {
-            const company = companies.get(r.attendeeA);
-            meetings.push({
-                ...base,
-                kind: "s2d",
-                otherName: company?.name ?? r.attendeeA,
-                otherCompany: "Sponsor",
-                otherCancelled: false,
-                isHost: null,
-                shared: "",
-                score: null,
-                weak: false,
-                readOnly: true,
-            });
-        }
-    }
-
-    // Appointments only in Cvent that this delegate is in. They count, but can only be changed in Cvent.
-    for (const c of ctx.cventOnly) {
-        if (!c.delegateIds.includes(me.salesforceId)) continue;
-        const others = c.appointment.participantContactIds
-            .map((id) => ctx.attendees.find((a) => a.cventContactId === id))
-            .filter((a): a is NonNullable<typeof a> => !!a && a.salesforceId !== me.salesforceId);
-        meetings.push({
-            id: `cvent-${c.appointment.id ?? c.appointment.startTime}`,
-            kind: c.hasSponsor ? "s2d" : "d2d",
-            otherName: others.map((a) => a.name).join(", ") || "No one the portal knows",
-            otherCompany: [...new Set(others.map((a) => a.company))].join(", "),
-            otherCancelled: false,
-            isHost: null,
-            shared: "",
-            score: null,
-            weak: false,
-            timeslotId: "",
-            startTime: c.appointment.startTime,
-            endTime: null,
-            location: c.appointment.locationName,
-            syncStatus: "synced",
-            source: "cvent",
-            readOnly: true,
-        });
-    }
-
-    meetings.sort((a, b) => {
-        if (!a.startTime) return 1;
-        if (!b.startTime) return -1;
-        return startMs(a.startTime) - startMs(b.startTime);
-    });
+    // The rows are built in ../meetingRows.ts, which the CSV downloads share.
+    const meetings = buildDelegateMeetingRows(ctx, me);
 
     const counts = ctx.counts.get(me.salesforceId) ?? { s2d: 0, d2d: 0 };
     return {

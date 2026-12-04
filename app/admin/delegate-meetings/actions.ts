@@ -30,6 +30,7 @@ import {
 import { buildD2DReport, type D2DReport } from "@/lib/matching/d2dReport";
 import type { MaintenanceReport } from "@/app/admin/meetings/actions";
 import type { Attendee } from "@/types";
+import { buildAllD2DMeetingRows, type D2DMeetingRow } from "./meetingRows";
 
 // ---------------------------------------------------------------------------
 // Server actions for /admin/delegate-meetings, the D2D list page.
@@ -168,6 +169,20 @@ export async function listDelegateRows(eventCode: string): Promise<DelegateRow[]
         .map((id) => delegateRow(ctx, id))
         .filter((r): r is DelegateRow => !!r)
         .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Loads every D2D meeting for an event, for the "All scheduled" download.
+ * Each meeting appears once, including D2D appointments only in Cvent.
+ *
+ * @param {string} eventCode - The event.
+ * @returns {Promise<{ rows: D2DMeetingRow[]; timezone: string }>} The rows and the event's timezone.
+ */
+export async function listAllD2DMeetingRows(
+    eventCode: string,
+): Promise<{ rows: D2DMeetingRow[]; timezone: string }> {
+    const ctx = await loadMatchingContext(eventCode);
+    return { rows: buildAllD2DMeetingRows(ctx), timezone: ctx.scheduleData.timezone };
 }
 
 /**

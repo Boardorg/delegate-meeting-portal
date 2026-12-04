@@ -43,7 +43,14 @@ vi.mock("@/lib/cvent/unpush", () => ({
     unpushMeetingRows: vi.fn(async () => ({ unpushed: 0, alreadyGone: 0, failures: [], notes: [] })),
 }));
 
-import { clearUnsyncedD2DForEvent, listDelegateRows, listDelegatesPage, runD2DForEvent, unpushAllD2DForEvent } from "./actions";
+import {
+    clearUnsyncedD2DForEvent,
+    listAllD2DMeetingRows,
+    listDelegateRows,
+    listDelegatesPage,
+    runD2DForEvent,
+    unpushAllD2DForEvent,
+} from "./actions";
 import { NO_D2D_SLOTS_MESSAGE } from "@/lib/matching/d2d";
 
 /**
@@ -353,6 +360,25 @@ describe("listDelegateRows", () => {
         expect(page.rows.map((r) => r.name)).toEqual(
             Array.from({ length: 10 }, (_, i) => `Delegate 1${9 - i}`),
         );
+    });
+});
+
+describe("listAllD2DMeetingRows", () => {
+    test("AC8: lists each D2D meeting once from the event's matching data, with its timezone", async () => {
+        loadMatchingContext.mockResolvedValue(
+            context(
+                [
+                    row({ id: "a", attendeeA: "d1", attendeeB: "d2" }),
+                    row({ id: "s2d", kind: "sponsor_delegate", attendeeA: "acct-x", attendeeB: "d3" }),
+                ],
+                [slot("t1", "09:00")],
+            ),
+        );
+
+        const result = await listAllD2DMeetingRows("EVT");
+
+        expect(result.timezone).toBe("UTC");
+        expect(result.rows.map((r) => [r.id, r.delegateAName, r.delegateBName])).toEqual([["a", "d1", "d2"]]);
     });
 });
 

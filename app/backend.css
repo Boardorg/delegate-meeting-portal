@@ -1025,3 +1025,44 @@
     font-size: 12px;
     color: var(--gold);
 }
+
+/* ── CSV Download button under an admin table (app/admin/_components/DownloadMenu.tsx) ── */
+.adm-download {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+}
+.adm-download-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    min-width: 160px;
+    padding: 4px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+.adm-download-item {
+    padding: 7px 10px;
+    background: none;
+    border: none;
+    border-radius: var(--r);
+    font-family: var(--body);
+    font-size: 13px;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+.adm-download-item:hover {
+    background: var(--s2);
+}
+.adm-download-error {
+    font-size: 12px;
+    color: var(--red, #b92025);
+}

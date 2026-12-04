@@ -8,6 +8,7 @@ import {
     type DelegatesPage,
 } from "./actions";
 import DelegatesTable from "./DelegatesTable";
+import DownloadMenu from "@/app/admin/_components/DownloadMenu";
 
 // ---------------------------------------------------------------------------
 // /admin/delegate-meetings: the delegate list for D2D one-on-ones.
@@ -47,13 +48,22 @@ export default async function DelegateMeetingsPage({
         : [emptyPage<DelegateRow>(), null];
 
     return (
-        <DelegatesTable
-            selectedEvent={selectedEvent}
-            query={query}
-            sortField={sortField}
-            sortDir={sortDir}
-            data={data}
-            orderWarning={orderWarning}
-        />
+        <>
+            <DelegatesTable
+                selectedEvent={selectedEvent}
+                query={query}
+                sortField={sortField}
+                sortDir={sortDir}
+                data={data}
+                orderWarning={orderWarning}
+            />
+            <DownloadMenu
+                options={[
+                    { label: "Overview", kind: "delegate-overview" },
+                    { label: "All scheduled", kind: "delegate-meetings" },
+                ]}
+                disabled={!selectedEvent}
+            />
+        </>
     );
 }

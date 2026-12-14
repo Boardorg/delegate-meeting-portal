@@ -1662,11 +1662,9 @@ export default function SponsorCatalog({
                         >
                             {pkgLabel} package
                         </span>
-                        {/* The package amount is a reference, not a cap: show
-                            the contracted meeting count and make clear meeting
-                            preferences themselves are unlimited. */}
+                        {/* Meeting preferences themselves are unlimited. */}
                         <span className="pkg-val pkg-ok">
-                            {maxMeetings} meetings, unlimited preferences
+                            Unlimited preferences
                         </span>
                     </div>
                     {drawerEntries.length === 0 &&

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { getActiveEventCode } from "@/lib/admin/globalState";
 import { getMeetingDetail } from "./actions";
 import MeetingDetail from "./MeetingDetail";
+import DownloadMenu from "@/app/admin/_components/DownloadMenu";
 
 // ---------------------------------------------------------------------------
 // /admin/meetings/[sponsorId] — per-sponsor meeting detail page.
@@ -43,11 +44,17 @@ export default async function SponsorMeetingsPage({
 
     // Render the meeting detail page with the fetched data.
     return (
-        <MeetingDetail
-            sponsor={detail.sponsor}
-            meetings={detail.meetings}
-            eventCode={event}
-            timezone={detail.timezone}
-        />
+        <>
+            <MeetingDetail
+                sponsor={detail.sponsor}
+                meetings={detail.meetings}
+                eventCode={event}
+                timezone={detail.timezone}
+            />
+            <DownloadMenu
+                options={[{ label: "Download", kind: "sponsor-meetings" }]}
+                sponsorId={decodedId}
+            />
+        </>
     );
 }

@@ -7,6 +7,7 @@ import { emptyProfile } from "@/lib/attendees/formatProfile";
 import { DEFAULT_MATCHING_SETTINGS } from "@/lib/matching/settings";
 import { toCsv } from "@/lib/admin/csv";
 import {
+    delegateMeetingColumns,
     delegateMeetingRows,
     roundtableColumns,
     roundtableRows,
@@ -228,6 +229,79 @@ describe("delegateMeetingRows", () => {
         expect(out).toHaveLength(1);
         expect(out[0]).toMatchObject({ meetingId: "d2d", hostId: "d3", guestId: "d1" });
         expect(out[0].host?.name).toBe("Name d3");
+    });
+
+    const d2d = meeting({ id: "d2d", kind: "delegate_delegate", attendeeA: "d1", attendeeB: "d3" });
+
+    test("writes both titles and why the pair matched", () => {
+        const ctx = context({
+            attendees: [
+                person("d1", { title: "CLO", profile: { ...emptyProfile(), interestAreas: ["Coaching", "AI"] } }),
+                person("d3", { title: "VP, Talent", profile: { ...emptyProfile(), interestAreas: ["Coaching", "Onboarding"] } }),
+            ],
+            rows: [d2d],
+        });
+        const out = delegateMeetingRows(ctx);
+        expect(out[0].reason).toBe("Both: Coaching.");
+        expect(out[0].score).toBeGreaterThan(0);
+
+        const [header, row] = toCsv(delegateMeetingColumns("UTC"), out).split("\r\n");
+        expect(header).toContain("Host,Host Title,Host Company");
+        expect(header).toContain("Guest,Guest Title,Guest Company");
+        expect(header).toContain("Match Score,Weak Match,Match Reason");
+        expect(row).toContain("Name d1,CLO,Co d1");
+        expect(row).toContain('Name d3,"VP, Talent",Co d3');
+        expect(row).toContain("Both: Coaching.");
+    });
+
+    test("marks a pair weak only when it scores below the event's minimum", () => {
+        const profile = { ...emptyProfile(), interestAreas: ["Coaching"] };
+        const attendees = [person("d1", { profile }), person("d3", { profile })];
+        const score = delegateMeetingRows(context({ attendees, rows: [d2d] }))[0].score!;
+        /**
+         * Whether the pair is weak under a minimum score.
+         *
+         * @param {number} minScore - The event's minimum D2D score.
+         * @returns {boolean | null} The row's weak flag.
+         */
+        const weakAt = (minScore: number): boolean | null => {
+            const settings = {
+                ...DEFAULT_MATCHING_SETTINGS,
+                d2d: { ...DEFAULT_MATCHING_SETTINGS.d2d, minScore },
+            };
+            return delegateMeetingRows(context({ attendees, rows: [d2d], settings }))[0].weak;
+        };
+        expect(weakAt(score)).toBe(false);
+        expect(weakAt(score + 1)).toBe(true);
+    });
+
+    test("scores bands from the delegates D2D can match, like the run does", () => {
+        // The middle band is only held by a delegate the run leaves out, so the other two are neighbours.
+        const ctx = context({
+            attendees: [
+                person("d1", { profile: { ...emptyProfile(), companySize: "1-100" } }),
+                person("d2", { conferenceOnly: true, profile: { ...emptyProfile(), companySize: "101-500" } }),
+                person("d3", { profile: { ...emptyProfile(), companySize: "501-1000" } }),
+            ],
+            rows: [d2d],
+        });
+        expect(delegateMeetingRows(ctx)[0].reason).toBe("Similar company size.");
+    });
+
+    test("leaves the match details blank for an appointment only in Cvent or an unknown delegate", () => {
+        const ctx = context({
+            rows: [meeting({ id: "gone", kind: "delegate_delegate", attendeeA: "d1", attendeeB: "unknown" })],
+            cventOnly: [
+                {
+                    appointment: appointment("ap-9", ["c-d1", "c-d3"], "2027-01-20T11:00:00.000Z"),
+                    delegateIds: ["d1", "d3"],
+                    hasSponsor: false,
+                },
+            ],
+        });
+        const out = delegateMeetingRows(ctx);
+        expect(out).toHaveLength(2);
+        for (const r of out) expect(r).toMatchObject({ score: null, weak: null, reason: null });
     });
 });
 

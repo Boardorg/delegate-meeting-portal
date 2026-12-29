@@ -7,6 +7,7 @@ import {
     type RequestsPage,
 } from "./actions";
 import RequestsTable from "./RequestsTable";
+import DownloadMenu from "@/app/admin/_components/DownloadMenu";
 
 // ---------------------------------------------------------------------------
 // /admin/requests — meeting-request administration page.
@@ -68,12 +69,18 @@ export default async function AdminRequestsPage({
         : emptyPage<RequestRow>();
 
     return (
-        <RequestsTable
-            selectedEvent={selectedEvent}
-            query={query}
-            sortField={sortField}
-            sortDir={sortDir}
-            data={data}
-        />
+        <>
+            <RequestsTable
+                selectedEvent={selectedEvent}
+                query={query}
+                sortField={sortField}
+                sortDir={sortDir}
+                data={data}
+            />
+            <DownloadMenu
+                options={[{ label: "Download", kind: "requests" }]}
+                disabled={!selectedEvent}
+            />
+        </>
     );
 }

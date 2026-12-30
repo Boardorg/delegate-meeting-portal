@@ -5,6 +5,10 @@ import { sponsorCompaniesByAccountId } from "@/lib/attendees/companies";
 import { companyAppointmentsNotInPortal } from "@/lib/cvent/cventOnly";
 import { getSyncStatus, type SyncStatus } from "@/lib/cvent/syncStatus";
 import { csvDate, csvTime, type CsvColumn } from "@/lib/admin/csv";
+import { d2dExclusion } from "@/lib/matching/d2d";
+import { seatedDelegateIds } from "@/lib/matching/delegateMeetings";
+import { buildAnswerScales, type AnswerScales } from "@/lib/matching/questions";
+import { explainMatch, scorePair } from "@/lib/matching/score";
 import type { RequestRow } from "@/app/admin/requests/actions";
 import type { SponsorRow } from "@/app/admin/meetings/actions";
 import type { DelegateRow } from "@/app/admin/delegate-meetings/actions";
@@ -76,6 +80,12 @@ export type DelegateMeetingExportRow = Place & {
     hostId: string;
     guest: Attendee | undefined;
     guestId: string;
+    /** The pair's match score out of 100. Null for appointments only in Cvent, which the portal didn't match. */
+    score: number | null;
+    /** True when the score is below the event's minimum. Null when there is no score. */
+    weak: boolean | null;
+    /** What the two have in common, in words. Null when there is no score. */
+    reason: string | null;
     source: string;
     syncStatus: string;
     cventAppointmentId: string | null;
@@ -234,26 +244,68 @@ export function sponsorMeetingRows(ctx: MatchingContext, sponsorId?: string): Sp
 }
 
 /**
+ * Builds the band orders the D2D run uses, from the delegates it can match.
+ * Using the same delegates keeps the download's scores in line with the run report.
+ *
+ * @param {MatchingContext} ctx - The event's matching data.
+ * @returns {AnswerScales} The ordered answers per band.
+ */
+function d2dScales(ctx: MatchingContext): AnswerScales {
+    const seated = seatedDelegateIds(ctx.seatRows);
+    return buildAnswerScales(
+        ctx.attendees
+            .filter((a) => a.role === "delegate" && !!a.salesforceId && !d2dExclusion(a) && !seated.has(a.salesforceId))
+            .map((a) => a.profile),
+    );
+}
+
+/**
+ * Works out why two delegates were matched.
+ * Scores aren't stored, so this uses their current profile answers and the event's current question priorities.
+ *
+ * @param {MatchingContext} ctx - The event's matching data.
+ * @param {AnswerScales} scales - The event's band orders.
+ * @param {Attendee | undefined} host - The host delegate.
+ * @param {Attendee | undefined} guest - The other delegate.
+ * @returns {Pick<DelegateMeetingExportRow, "score" | "weak" | "reason">} The match details, all null when either delegate is unknown.
+ */
+function matchDetails(
+    ctx: MatchingContext,
+    scales: AnswerScales,
+    host: Attendee | undefined,
+    guest: Attendee | undefined,
+): Pick<DelegateMeetingExportRow, "score" | "weak" | "reason"> {
+    if (!host || !guest) return { score: null, weak: null, reason: null };
+    const { score, shared } = scorePair(host.profile, guest.profile, ctx.settings.d2d.questions, scales);
+    return { score, weak: score < ctx.settings.d2d.minScore, reason: explainMatch(shared) };
+}
+
+/**
  * Builds the event's scheduled delegate to delegate meetings.
- * D2D appointments only in Cvent are included, with the source "cvent".
+ * Each portal meeting has its match score and what the two delegates share.
+ * D2D appointments only in Cvent are included, with the source "cvent" and no match details.
  *
  * @param {MatchingContext} ctx - The event's matching data.
  * @returns {DelegateMeetingExportRow[]} The meetings, sorted by time.
  */
 export function delegateMeetingRows(ctx: MatchingContext): DelegateMeetingExportRow[] {
     const byId = new Map(ctx.attendees.map((a) => [a.salesforceId, a]));
+    const scales = d2dScales(ctx);
     const out: DelegateMeetingExportRow[] = [];
 
     for (const r of ctx.rows) {
         if (r.kind !== "delegate_delegate") continue;
         // On a D2D meeting attendee_a is the host delegate and attendee_b the other delegate.
+        const host = byId.get(r.attendeeA);
+        const guest = byId.get(r.attendeeB);
         out.push({
             ...placeOf(ctx, r),
             meetingId: r.id,
-            host: byId.get(r.attendeeA),
+            host,
             hostId: r.attendeeA,
-            guest: byId.get(r.attendeeB),
+            guest,
             guestId: r.attendeeB,
+            ...matchDetails(ctx, scales, host, guest),
             source: r.source,
             syncStatus: SYNC_LABELS[getSyncStatus(r)],
             cventAppointmentId: r.cventAppointmentId,
@@ -280,6 +332,9 @@ export function delegateMeetingRows(ctx: MatchingContext): DelegateMeetingExport
             hostId: c.delegateIds[hostIndex] ?? "",
             guest: guests[0],
             guestId: c.delegateIds.filter((_, i) => i !== hostIndex).join(", "),
+            score: null,
+            weak: null,
+            reason: null,
             source: "cvent",
             syncStatus: SYNC_LABELS.synced,
             cventAppointmentId: c.appointment.id,
@@ -424,13 +479,18 @@ export function delegateMeetingColumns(timeZone: string): CsvColumn<DelegateMeet
     return [
         ...placeColumns(timeZone),
         { header: "Host", value: (r) => r.host?.name ?? r.hostId },
+        { header: "Host Title", value: (r) => r.host?.title },
         { header: "Host Company", value: (r) => r.host?.company },
         { header: "Host Email", value: (r) => r.host?.email },
         { header: "Host ID", value: (r) => r.hostId },
         { header: "Guest", value: (r) => r.guest?.name ?? r.guestId },
+        { header: "Guest Title", value: (r) => r.guest?.title },
         { header: "Guest Company", value: (r) => r.guest?.company },
         { header: "Guest Email", value: (r) => r.guest?.email },
         { header: "Guest ID", value: (r) => r.guestId },
+        { header: "Match Score", value: (r) => r.score },
+        { header: "Weak Match", value: (r) => r.weak },
+        { header: "Match Reason", value: (r) => r.reason },
         { header: "Source", value: (r) => r.source },
         { header: "Cvent Sync", value: (r) => r.syncStatus },
         { header: "Cvent Appointment ID", value: (r) => r.cventAppointmentId },

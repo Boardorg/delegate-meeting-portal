@@ -16,6 +16,7 @@ import type {
     DelegateSortField,
     DelegatesPage,
 } from "@/lib/admin/delegates";
+import { SENIORITY_NEEDS_REVIEW } from "@/lib/attendees/seniority";
 import { SortableHeaders } from "../_components/SortableHeaders";
 import { TablePagination } from "../_components/TablePagination";
 
@@ -36,7 +37,7 @@ type Props = {
     data: DelegatesPage;
 };
 
-const COL_COUNT = 3;
+const COL_COUNT = 5;
 
 /**
  * Renders the searchable, sortable delegates table.
@@ -102,6 +103,8 @@ export default function DelegatesTable({
     const columns = useMemo<ColumnDef<DelegateRow>[]>(
         () => [
             { id: "name", header: "Name" },
+            { id: "title", header: "Title" },
+            { id: "seniority", header: "Seniority" },
             { id: "company", header: "Company" },
             { id: "email", header: "Email" },
         ],
@@ -156,7 +159,7 @@ export default function DelegatesTable({
                 <input
                     type="search"
                     className="adm-input adm-search"
-                    placeholder="Search name, company or email…"
+                    placeholder="Search name, title, company or email…"
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
                 />
@@ -179,6 +182,8 @@ export default function DelegatesTable({
                         data.rows.map((d) => (
                             <tr key={d.salesforceId} className="adm-row">
                                 <td>{d.name || "—"}</td>
+                                <td>{d.title || "—"}</td>
+                                <td>{d.seniority ?? SENIORITY_NEEDS_REVIEW}</td>
                                 <td>{d.company || "—"}</td>
                                 <td>{d.email || "—"}</td>
                             </tr>

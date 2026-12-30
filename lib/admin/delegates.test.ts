@@ -27,7 +27,7 @@ function attendee(id: string, partial: Partial<Attendee> = {}): Attendee {
         phone: "",
         role: partial.role ?? "delegate",
         company: partial.company ?? "Acme",
-        title: "",
+        title: partial.title ?? "",
         sponsorTier: null,
         opportunityId: null,
         boothNo: null,
@@ -35,7 +35,7 @@ function attendee(id: string, partial: Partial<Attendee> = {}): Attendee {
         bonusMeetings: null,
         maximumMeetings: null,
         meetingsAtOnce: null,
-        profile: emptyProfile(),
+        profile: partial.profile ?? emptyProfile(),
         scheduling: { maxSameCompanyMeetings: null, requestedSponsorAccountIds: [] },
     };
 }
@@ -61,12 +61,18 @@ describe("listDelegatesPage", () => {
         expect(page.total).toBe(1);
     });
 
-    test("returns name, company and email for each row", () => {
+    test("criterion 10: returns name, title, level, company and email for each row", () => {
         const page = listDelegatesPage([
-            attendee("d1", { name: "Ann", company: "Acme", email: "ann@acme.com" }),
+            attendee("d1", {
+                name: "Ann",
+                title: "Director",
+                company: "Acme",
+                email: "ann@acme.com",
+                profile: { ...emptyProfile(), seniority: "Director" },
+            }),
         ]);
         expect(page.rows).toEqual([
-            { salesforceId: "d1", name: "Ann", company: "Acme", email: "ann@acme.com" },
+            { salesforceId: "d1", name: "Ann", title: "Director", seniority: "Director", company: "Acme", email: "ann@acme.com" },
         ]);
     });
 
@@ -100,6 +106,24 @@ describe("listDelegatesPage", () => {
             { sortField: "email", sortDir: "asc" },
         );
         expect(names(page)).toEqual(["Ben", "Ann"]);
+    });
+
+    test("criterion 10: sorts seniority by level, with unclear titles first", () => {
+        const page = listDelegatesPage(
+            [
+                attendee("d1", { name: "Vp", profile: { ...emptyProfile(), seniority: "VP" } }),
+                attendee("d2", { name: "Unclear" }),
+                attendee("d3", { name: "Cxo", profile: { ...emptyProfile(), seniority: "CXO" } }),
+                attendee("d4", { name: "Manager", profile: { ...emptyProfile(), seniority: "Manager" } }),
+            ],
+            { sortField: "seniority", sortDir: "asc" },
+        );
+        expect(names(page)).toEqual(["Unclear", "Manager", "Vp", "Cxo"]);
+    });
+
+    test("criterion 10: searches the title", () => {
+        const list = [attendee("d1", { name: "Ann", title: "Head of Learning" }), attendee("d2", { name: "Ben" })];
+        expect(names(listDelegatesPage(list, { q: "head of" }))).toEqual(["Ann"]);
     });
 
     test("searches name, company and email, ignoring case", () => {

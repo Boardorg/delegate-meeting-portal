@@ -1,11 +1,13 @@
 import type { AttendeeProfile } from "@/types";
 import { isNonAnswer } from "@/lib/attendees/formatProfile";
+import { SENIORITY_LEVELS } from "@/lib/attendees/seniority";
 import { orderValues } from "@/app/components/catalogFormat";
 
 // ---------------------------------------------------------------------------
 // The Networking Profile questions that delegate matching compares.
 //
 // Only multiple-choice answers are used. Free-text answers never are.
+// Seniority is the one entry that isn't a question. It comes from the delegate's job title.
 // Each entry names the profile field it reads and how two answers are compared.
 // Adding a brand-new question needs a change here.
 // Changing which questions count, and in what order, is a per-event setting (see settings.ts).
@@ -21,7 +23,8 @@ export type QuestionId =
     | "systems_and_platforms"
     | "transformation_stage"
     | "company_size"
-    | "budget_responsibility";
+    | "budget_responsibility"
+    | "seniority";
 
 /**
  * How two delegates' answers to a question are compared.
@@ -46,7 +49,7 @@ export type MatchQuestion = {
     label: string;
     /** A short name for explanations, for example "company size". */
     shortLabel: string;
-    /** The Salesforce fields it reads, without the CventEvents_NP_ prefix and __c suffix. */
+    /** The Salesforce fields it reads, without the CventEvents_NP_ prefix and __c suffix. Empty for seniority, which comes from the job title. */
     fields: string[];
     compare: Comparison;
     /** Reads the delegate's choices, for shared_choices and same_answer questions. */
@@ -139,6 +142,14 @@ export const MATCH_QUESTIONS: MatchQuestion[] = [
         compare: "closeness",
         bands: [{ scale: "budget_responsibility", read: (p) => p.budgetaryResponsibility }],
     },
+    {
+        id: "seniority",
+        label: "Seniority (from job title)",
+        shortLabel: "seniority",
+        fields: [],
+        compare: "closeness",
+        bands: [{ scale: "seniority", read: (p) => p.seniority ?? null }],
+    },
 ];
 
 /** Every question id, in MATCH_QUESTIONS order. */
@@ -184,6 +195,7 @@ export type AnswerScales = Map<string, string[]>;
  * Builds the band orders from the answers the event's delegates gave.
  * Number bands such as company size and revenue are ordered by the number they start at.
  * Transformation stages use TRANSFORMATION_STAGE_ORDER, with unlisted stages left off.
+ * Seniority uses SENIORITY_LEVELS, so levels no one has still count as steps.
  *
  * @param {AttendeeProfile[]} profiles - The delegates' profiles.
  * @returns {AnswerScales} The ordered answers per band.
@@ -196,6 +208,10 @@ export function buildAnswerScales(profiles: AttendeeProfile[]): AnswerScales {
                 scales.set(band.scale, TRANSFORMATION_STAGE_ORDER);
                 continue;
             }
+            if (band.scale === "seniority") {
+                scales.set(band.scale, [...SENIORITY_LEVELS]);
+                continue;
+            }
             const values = informative(profiles.map((p) => band.read(p) ?? ""));
             scales.set(band.scale, orderValues(values));
         }
@@ -206,6 +222,7 @@ export function buildAnswerScales(profiles: AttendeeProfile[]): AnswerScales {
 /**
  * How many matchable questions a delegate answered.
  * Of two equally good matches, the delegate who answered more is preferred.
+ * Seniority isn't counted, since it comes from the job title and not from an answer.
  *
  * @param {AttendeeProfile} p - The delegate's profile.
  * @returns {number} The count, from 0 to the number of questions.
@@ -213,6 +230,7 @@ export function buildAnswerScales(profiles: AttendeeProfile[]): AnswerScales {
 export function answeredCount(p: AttendeeProfile): number {
     let n = 0;
     for (const q of MATCH_QUESTIONS) {
+        if (q.id === "seniority") continue;
         const answered = q.bands
             ? q.bands.some((b) => informative([b.read(p) ?? ""]).length > 0)
             : informative(q.readChoices?.(p) ?? []).length > 0;

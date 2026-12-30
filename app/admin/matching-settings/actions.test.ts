@@ -38,7 +38,7 @@ describe("saveMatchingSettings", () => {
 
         expect(result.ok).toBe(true);
         const saved = setValues.mock.calls[0][0] as { matchingSettings: typeof reordered };
-        expect(saved.matchingSettings.d2d.questions[0].id).toBe("budget_responsibility");
+        expect(saved.matchingSettings.d2d.questions[0].id).toBe("seniority");
     });
 
     test("refuses bad settings with a message and saves nothing", async () => {

@@ -52,7 +52,7 @@ export type StoredMatchingSettings = {
 
 /**
  * The delegate team's ranking, which each event starts from.
- * Transformation stage and budget responsibility are available but off.
+ * Transformation stage, budget responsibility and seniority are available but off.
  */
 export const DEFAULT_QUESTIONS: QuestionSetting[] = [
     { id: "one_to_one_interests", enabled: true },
@@ -62,6 +62,7 @@ export const DEFAULT_QUESTIONS: QuestionSetting[] = [
     { id: "initiative_priority", enabled: true },
     { id: "transformation_stage", enabled: false },
     { id: "budget_responsibility", enabled: false },
+    { id: "seniority", enabled: false },
 ];
 
 /**

@@ -1,5 +1,6 @@
 import type { Attendee } from "@/types";
 import { isCatalogDelegate } from "@/lib/attendees/self";
+import { seniorityRank } from "@/lib/attendees/seniority";
 import { paginate, type Page } from "@/lib/admin/pagination";
 
 // ---------------------------------------------------------------------------
@@ -15,16 +16,21 @@ export type DelegateRow = {
     /** The delegate's Salesforce id. Used as the row key. */
     salesforceId: string;
     name: string;
+    title: string;
+    /** The level worked out from the title. Null when the title is unclear. */
+    seniority: string | null;
     company: string;
     email: string;
 };
 
 /** Sortable columns of the delegates table. */
-export type DelegateSortField = "name" | "company" | "email";
+export type DelegateSortField = "name" | "title" | "seniority" | "company" | "email";
 
 /** Every sortable column, for validating the URL's sort param. */
 export const DELEGATE_SORT_FIELDS: DelegateSortField[] = [
     "name",
+    "title",
+    "seniority",
     "company",
     "email",
 ];
@@ -43,7 +49,8 @@ export type DelegatesPage = Page<DelegateRow>;
 
 /**
  * Builds one page of catalog delegates, searched and sorted.
- * Search matches name, company or email, ignoring case.
+ * Search matches name, title, company or email, ignoring case.
+ * Seniority sorts by level, lowest first, with unclear titles before every level.
  * Ties on the sort column fall back to name so the order is stable.
  *
  * @param {Attendee[]} attendees - The event's attendee list. It is not changed.
@@ -61,6 +68,8 @@ export function listDelegatesPage(
     let rows: DelegateRow[] = attendees.filter(isCatalogDelegate).map((a) => ({
         salesforceId: a.salesforceId,
         name: a.name,
+        title: a.title,
+        seniority: a.profile.seniority ?? null,
         company: a.company,
         email: a.email,
     }));
@@ -69,6 +78,7 @@ export function listDelegatesPage(
         rows = rows.filter(
             (r) =>
                 r.name.toLowerCase().includes(q) ||
+                r.title.toLowerCase().includes(q) ||
                 r.company.toLowerCase().includes(q) ||
                 r.email.toLowerCase().includes(q),
         );
@@ -76,7 +86,10 @@ export function listDelegatesPage(
 
     rows.sort(
         (a, b) =>
-            dir * a[sortField].localeCompare(b[sortField]) ||
+            dir *
+                (sortField === "seniority"
+                    ? seniorityRank(a.seniority) - seniorityRank(b.seniority)
+                    : a[sortField].localeCompare(b[sortField])) ||
             a.name.localeCompare(b.name),
     );
 

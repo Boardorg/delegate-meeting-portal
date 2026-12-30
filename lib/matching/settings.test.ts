@@ -26,6 +26,7 @@ describe("resolveMatchingSettings", () => {
         expect(s.d2d.questions.filter((q) => !q.enabled).map((q) => q.id)).toEqual([
             "transformation_stage",
             "budget_responsibility",
+            "seniority",
         ]);
         expect(s.d2d.capWithoutS2D).toBe(4);
         expect(s.d2d.capWithS2D).toBe(5);
@@ -52,6 +53,15 @@ describe("resolveQuestions", () => {
         expect(qs[0]).toEqual({ id: "company_size", enabled: true });
         expect(qs).toHaveLength(QUESTION_IDS.length);
         expect(qs.slice(1).every((q) => !q.enabled)).toBe(true);
+    });
+});
+
+describe("resolveQuestions: seniority", () => {
+    test("criterion 7: a list saved before seniority existed gets it at the end, turned off", () => {
+        const saved = DEFAULT_MATCHING_SETTINGS.d2d.questions
+            .filter((q) => q.id !== "seniority")
+            .map((q) => ({ ...q, enabled: true }));
+        expect(resolveQuestions(saved)).toEqual([...saved, { id: "seniority", enabled: false }]);
     });
 });
 

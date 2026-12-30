@@ -248,11 +248,11 @@ describe("delegateMeetingRows", () => {
         expect(out[0].score).toBeGreaterThan(0);
 
         const [header, row] = toCsv(delegateMeetingColumns("UTC"), out).split("\r\n");
-        expect(header).toContain("Host,Host Title,Host Company");
-        expect(header).toContain("Guest,Guest Title,Guest Company");
+        expect(header).toContain("Host,Host Title,Host Seniority,Host Company");
+        expect(header).toContain("Guest,Guest Title,Guest Seniority,Guest Company");
         expect(header).toContain("Match Score,Weak Match,Match Reason");
-        expect(row).toContain("Name d1,CLO,Co d1");
-        expect(row).toContain('Name d3,"VP, Talent",Co d3');
+        expect(row).toContain("Name d1,CLO,Needs review,Co d1");
+        expect(row).toContain('Name d3,"VP, Talent",Needs review,Co d3');
         expect(row).toContain("Both: Coaching.");
     });
 
@@ -344,6 +344,35 @@ describe("delegateDetailRows", () => {
             "Annual Revenue": null,
             "Sponsors Requested": "Acme; acct-gone",
         });
+    });
+});
+
+describe("seniority in the downloads", () => {
+    test("writes each delegate's level, and marks unclear titles for review", () => {
+        const out = delegateDetailRows([
+            person("d1", { profile: { ...emptyProfile(), seniority: "Director" } }),
+            person("d2"),
+        ]);
+        const column = DELEGATE_DETAIL_COLUMNS.find((c) => c.header === "Seniority")!;
+        expect(out.map((r) => column.value(r))).toEqual(["Director", "Needs review"]);
+    });
+
+    test("counts seniority in a D2D pair's score and reason when it is turned on", () => {
+        const settings = {
+            ...DEFAULT_MATCHING_SETTINGS,
+            d2d: { ...DEFAULT_MATCHING_SETTINGS.d2d, questions: [{ id: "seniority" as const, enabled: true }] },
+        };
+        const vp = { ...emptyProfile(), seniority: "VP" };
+        const out = delegateMeetingRows(
+            context({
+                settings,
+                attendees: [person("d1", { profile: vp }), person("d2", { profile: vp })],
+                rows: [meeting({ kind: "delegate_delegate", attendeeA: "d1", attendeeB: "d2" })],
+            }),
+        );
+        expect(out[0]).toMatchObject({ score: 100, reason: "Same seniority." });
+        const cells = Object.fromEntries(delegateMeetingColumns("UTC").map((c) => [c.header, c.value(out[0])]));
+        expect(cells).toMatchObject({ "Host Seniority": "VP", "Guest Seniority": "VP" });
     });
 });
 

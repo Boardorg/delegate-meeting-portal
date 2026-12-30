@@ -2,6 +2,7 @@ import type { MatchingContext } from "@/lib/matching/data";
 import type { Attendee } from "@/types";
 import type { ScheduledMeetingRow } from "@/lib/db/schema";
 import { sponsorCompaniesByAccountId } from "@/lib/attendees/companies";
+import { SENIORITY_NEEDS_REVIEW } from "@/lib/attendees/seniority";
 import { companyAppointmentsNotInPortal } from "@/lib/cvent/cventOnly";
 import { getSyncStatus, type SyncStatus } from "@/lib/cvent/syncStatus";
 import { csvDate, csvTime, type CsvColumn } from "@/lib/admin/csv";
@@ -482,6 +483,16 @@ function listCell(values: string[]): string {
 }
 
 /**
+ * Writes a delegate's seniority level, in the same words as the Delegates page.
+ *
+ * @param {Attendee | undefined} delegate - The delegate.
+ * @returns {string} The level, "Needs review" for an unclear title, or blank for an unknown delegate.
+ */
+function seniorityCell(delegate: Attendee | undefined): string {
+    return delegate ? (delegate.profile.seniority ?? SENIORITY_NEEDS_REVIEW) : "";
+}
+
+/**
  * Columns of the delegate details download.
  * It has everything the portal loads about a delegate.
  * An answer of "Undisclosed" or "Other" is blank, because the portal drops those when it loads attendees.
@@ -489,6 +500,7 @@ function listCell(values: string[]): string {
 export const DELEGATE_DETAIL_COLUMNS: CsvColumn<DelegateDetailExportRow>[] = [
     { header: "Delegate", value: (r) => r.delegate.name },
     { header: "Title", value: (r) => r.delegate.title },
+    { header: "Seniority", value: (r) => seniorityCell(r.delegate) },
     { header: "Company", value: (r) => r.delegate.company },
     { header: "Email", value: (r) => r.delegate.email },
     { header: "Phone", value: (r) => r.delegate.phone },
@@ -547,11 +559,13 @@ export function delegateMeetingColumns(timeZone: string): CsvColumn<DelegateMeet
         ...placeColumns(timeZone),
         { header: "Host", value: (r) => r.host?.name ?? r.hostId },
         { header: "Host Title", value: (r) => r.host?.title },
+        { header: "Host Seniority", value: (r) => seniorityCell(r.host) },
         { header: "Host Company", value: (r) => r.host?.company },
         { header: "Host Email", value: (r) => r.host?.email },
         { header: "Host ID", value: (r) => r.hostId },
         { header: "Guest", value: (r) => r.guest?.name ?? r.guestId },
         { header: "Guest Title", value: (r) => r.guest?.title },
+        { header: "Guest Seniority", value: (r) => seniorityCell(r.guest) },
         { header: "Guest Company", value: (r) => r.guest?.company },
         { header: "Guest Email", value: (r) => r.guest?.email },
         { header: "Guest ID", value: (r) => r.guestId },

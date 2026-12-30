@@ -2,6 +2,7 @@ import path from "path";
 import { cache } from "react";
 import { loadMockData } from "@/lib/scheduling/loader";
 import { formatProfile } from "@/lib/attendees/formatProfile";
+import { attendeeSeniority } from "@/lib/attendees/seniority";
 import { getMeetingDataByEvent } from "@/lib/salesforce/client";
 import { meetingDataToAttendees } from "@/lib/salesforce/attendeeMapper";
 import { getEventCode } from "@/lib/helpers/getEventCode";
@@ -152,9 +153,10 @@ const loadAttendeesCached = cache(
         }
 
         // Apply display-layer formatting to the profile data for each attendee.
+        // The seniority level is added here so mock and Salesforce data both get it.
         return attendees.map((a) => ({
             ...a,
-            profile: formatProfile(a.profile),
+            profile: { ...formatProfile(a.profile), seniority: attendeeSeniority(a) },
         }));
     },
 );

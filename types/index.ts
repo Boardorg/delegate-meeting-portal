@@ -185,6 +185,13 @@ export interface AttendeeProfile {
      * Delegates: CventEvents_NP_Initiative_Priority__c. Null for sponsors.
      */
     priorityInitiative: string | null;
+
+    /**
+     * The delegate's seniority level, worked out from their job title by lib/attendees/seniority.ts.
+     * Set when attendees are loaded. It isn't a form answer.
+     * Null when the title is unclear, and for sponsors.
+     */
+    seniority?: string | null;
 }
 
 /**

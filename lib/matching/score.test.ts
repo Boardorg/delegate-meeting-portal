@@ -149,6 +149,36 @@ describe("transformation stage", () => {
     });
 });
 
+describe("seniority", () => {
+    const on: QuestionSetting[] = [{ id: "seniority", enabled: true }];
+    const director = profile({ seniority: "Director" });
+
+    test("criterion 5: the same level scores full points, one level apart half, and further apart or unknown none", () => {
+        const same = scorePair(director, director, on, NO_SCALES);
+        const near = scorePair(director, profile({ seniority: "Senior Director" }), on, NO_SCALES);
+        expect(same.score).toBe(100);
+        expect(explainMatch(same.shared)).toBe("Same seniority.");
+        expect(near.score).toBe(50);
+        expect(explainMatch(near.shared)).toBe("Similar seniority.");
+        expect(scorePair(director, profile({ seniority: "VP" }), on, NO_SCALES).score).toBe(0);
+        expect(scorePair(director, profile({ seniority: null }), on, NO_SCALES).score).toBe(0);
+        // Two unclear titles aren't the same level.
+        expect(scorePair(profile({}), profile({}), on, NO_SCALES).score).toBe(0);
+    });
+
+    test("criterion 6: with the default settings a level doesn't change the score", () => {
+        const answers = { meetingInterests: ["Coaching"], systemsAndPlatforms: ["Workday"] };
+        const plain = scorePair(profile(answers), profile(answers), DEFAULT_QUESTIONS, NO_SCALES);
+        const a = profile({ ...answers, seniority: "Manager" });
+        expect(scorePair(a, profile({ ...answers, seniority: "Manager" }), DEFAULT_QUESTIONS, NO_SCALES)).toEqual(plain);
+        expect(scorePair(a, profile({ ...answers, seniority: "CXO" }), DEFAULT_QUESTIONS, NO_SCALES)).toEqual(plain);
+    });
+
+    test("criterion 8: a level doesn't count toward profile completeness", () => {
+        expect(answeredCount(director)).toBe(0);
+    });
+});
+
 describe("bandCloseness", () => {
     test("gives 1 for the same band, 0.5 for a neighbour and 0 further apart", () => {
         const order = ["a", "b", "c"];

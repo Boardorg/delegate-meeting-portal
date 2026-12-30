@@ -329,6 +329,37 @@ describe("runD2DMatching: Cvent-only appointments with several delegates", () =>
     });
 });
 
+describe("runD2DMatching: seniority", () => {
+    /**
+     * Runs the engine with one slot and three delegates who differ only in level.
+     * Without seniority, the first two by id are paired.
+     *
+     * @param {boolean} enabled - Whether seniority is turned on.
+     * @returns {string[]} The two delegates who were paired.
+     */
+    function pairedWith(enabled: boolean): string[] {
+        const result = runD2DMatching(input({
+            attendees: [
+                delegate("a", {}, { ...ALIKE, seniority: "VP" }),
+                delegate("b", {}, { ...ALIKE, seniority: "Manager" }),
+                delegate("c", {}, { ...ALIKE, seniority: "VP" }),
+            ],
+            timeslots: [slot("only", 1, "09:00", "delegate_delegate", 1)],
+            settings: {
+                ...SETTINGS,
+                questions: SETTINGS.questions.map((q) => (q.id === "seniority" ? { ...q, enabled } : q)),
+            },
+        }));
+        expect(result.meetings).toHaveLength(1);
+        return [result.meetings[0].attendeeA, result.meetings[0].attendeeB];
+    }
+
+    test("criterion 9: prefers a pair at the same level when it is on, and ignores levels when it is off", () => {
+        expect(pairedWith(false)).toEqual(["a", "b"]);
+        expect(pairedWith(true)).toEqual(["a", "c"]);
+    });
+});
+
 describe("runD2DMatching: roundtable seats", () => {
     test("never pairs a delegate seated at a roundtable", () => {
         const result = runD2DMatching(input({

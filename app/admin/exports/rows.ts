@@ -91,6 +91,13 @@ export type DelegateMeetingExportRow = Place & {
     cventAppointmentId: string | null;
 };
 
+/** One delegate in the delegate details download. */
+export type DelegateDetailExportRow = {
+    delegate: Attendee;
+    /** The sponsor companies the delegate asked to meet, by name. */
+    requestedSponsors: string[];
+};
+
 /** One seat at a roundtable in the roundtable download. A table with no one at it gets one row with no delegate. */
 export type RoundtableExportRow = Place & {
     roundtableId: string;
@@ -241,6 +248,27 @@ export function sponsorMeetingRows(ctx: MatchingContext, sponsorId?: string): Sp
     }
 
     return out.sort((a, b) => a.sponsorCompany.localeCompare(b.sponsorCompany) || byPlace(a, b));
+}
+
+/**
+ * Builds the delegate details list, with every delegate for the event.
+ * Delegates who aren't registered in Cvent are included, and a column marks them.
+ * A requested sponsor that isn't in the attendee list shows as its Account id.
+ *
+ * @param {Attendee[]} attendees - The event's attendees.
+ * @returns {DelegateDetailExportRow[]} The delegates, sorted by name.
+ */
+export function delegateDetailRows(attendees: Attendee[]): DelegateDetailExportRow[] {
+    const companies = sponsorCompaniesByAccountId(attendees);
+    return attendees
+        .filter((a) => a.role === "delegate")
+        .map((delegate) => ({
+            delegate,
+            requestedSponsors: delegate.scheduling.requestedSponsorAccountIds.map(
+                (id) => companies.get(id)?.name ?? id,
+            ),
+        }))
+        .sort((a, b) => a.delegate.name.localeCompare(b.delegate.name));
 }
 
 /**
@@ -440,6 +468,45 @@ export const DELEGATE_OVERVIEW_COLUMNS: CsvColumn<DelegateRow>[] = [
     { header: "D2D Modified", value: (r) => r.sync.modified },
     { header: "D2D Not Pushed", value: (r) => r.sync.notPushed },
     { header: "Can't Be Matched Because", value: (r) => (r.exclusion ? EXCLUSION_LABELS[r.exclusion] : "") },
+];
+
+/**
+ * Joins a delegate's answers into one cell.
+ * Some answers contain commas, so they are split by semicolons, as in Salesforce.
+ *
+ * @param {string[]} values - The answers.
+ * @returns {string} The answers in one cell.
+ */
+function listCell(values: string[]): string {
+    return values.join("; ");
+}
+
+/**
+ * Columns of the delegate details download.
+ * It has everything the portal loads about a delegate.
+ * An answer of "Undisclosed" or "Other" is blank, because the portal drops those when it loads attendees.
+ */
+export const DELEGATE_DETAIL_COLUMNS: CsvColumn<DelegateDetailExportRow>[] = [
+    { header: "Delegate", value: (r) => r.delegate.name },
+    { header: "Title", value: (r) => r.delegate.title },
+    { header: "Company", value: (r) => r.delegate.company },
+    { header: "Email", value: (r) => r.delegate.email },
+    { header: "Phone", value: (r) => r.delegate.phone },
+    { header: "Not Registered", value: (r) => !!r.delegate.cventCancelled },
+    { header: "Networking Profile Complete", value: (r) => !!r.delegate.networkingProfileComplete },
+    { header: "Conference Only", value: (r) => !!r.delegate.conferenceOnly },
+    { header: "Company Size", value: (r) => r.delegate.profile.companySize },
+    { header: "Annual Revenue", value: (r) => r.delegate.profile.annualRevenue },
+    { header: "Industry", value: (r) => listCell(r.delegate.profile.industrySectors) },
+    { header: "Budget Responsibility", value: (r) => r.delegate.profile.budgetaryResponsibility },
+    { header: "Current Focus Topics", value: (r) => listCell(r.delegate.profile.interestAreas) },
+    { header: "Transformation Stage", value: (r) => r.delegate.profile.transformationStage },
+    { header: "Systems And Platforms", value: (r) => listCell(r.delegate.profile.systemsAndPlatforms) },
+    { header: "One-to-One Interests", value: (r) => listCell(r.delegate.profile.meetingInterests) },
+    { header: "Initiative To Fund", value: (r) => r.delegate.profile.priorityInitiative },
+    { header: "Sponsors Requested", value: (r) => listCell(r.requestedSponsors) },
+    { header: "Delegate ID", value: (r) => r.delegate.salesforceId },
+    { header: "Account ID", value: (r) => r.delegate.accountId },
 ];
 
 /**

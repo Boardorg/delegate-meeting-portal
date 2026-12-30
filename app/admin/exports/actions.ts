@@ -2,15 +2,18 @@
 
 import { getAdminState } from "@/lib/admin/globalState";
 import { loadMatchingContext } from "@/lib/matching/data";
+import { loadAttendees } from "@/lib/attendees/loader";
 import { sponsorCompaniesByAccountId } from "@/lib/attendees/companies";
 import { csvFilename, toCsv } from "@/lib/admin/csv";
 import { listRequestsPage } from "@/app/admin/requests/actions";
 import { listSponsorsPage } from "@/app/admin/meetings/actions";
 import { listDelegatesPage } from "@/app/admin/delegate-meetings/actions";
 import {
+    DELEGATE_DETAIL_COLUMNS,
     DELEGATE_OVERVIEW_COLUMNS,
     REQUEST_COLUMNS,
     SPONSOR_OVERVIEW_COLUMNS,
+    delegateDetailRows,
     delegateMeetingColumns,
     delegateMeetingRows,
     roundtableColumns,
@@ -31,6 +34,7 @@ export type AdminCsvKind =
     | "requests"
     | "sponsor-overview"
     | "sponsor-meetings"
+    | "delegate-details"
     | "delegate-overview"
     | "delegate-meetings"
     | "roundtables";
@@ -77,6 +81,14 @@ export async function downloadAdminCsv(kind: AdminCsvKind, sponsorId?: string): 
                 // A company's download is named after the company.
                 const company = sponsorId ? sponsorCompaniesByAccountId(ctx.attendees).get(sponsorId)?.name : null;
                 return csvResult(eventCode, company ? `meetings-${company}` : "sponsor-meetings", csv);
+            }
+            case "delegate-details": {
+                const rows = delegateDetailRows(await loadAttendees(false, eventCode));
+                // The attendee list is also empty when Cvent can't be read, so don't save a blank file.
+                if (rows.length === 0) {
+                    return { ok: false, error: "Error: no delegates were loaded. Try again in a few minutes." };
+                }
+                return csvResult(eventCode, "delegate-details", toCsv(DELEGATE_DETAIL_COLUMNS, rows));
             }
             case "delegate-overview": {
                 const page = await listDelegatesPage({ eventCode, sortField: "name", sortDir: "asc", pageSize: ALL_ROWS });

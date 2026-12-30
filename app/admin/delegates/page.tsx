@@ -8,6 +8,7 @@ import {
     type DelegateSortField,
     type DelegatesPage,
 } from "@/lib/admin/delegates";
+import DownloadMenu from "@/app/admin/_components/DownloadMenu";
 import DelegatesTable from "./DelegatesTable";
 
 // ---------------------------------------------------------------------------
@@ -57,12 +58,19 @@ export default async function AdminDelegatesPage({
         : emptyPage<DelegateRow>();
 
     return (
-        <DelegatesTable
-            selectedEvent={selectedEvent}
-            query={query}
-            sortField={sortField}
-            sortDir={sortDir}
-            data={data}
-        />
+        <>
+            <DelegatesTable
+                selectedEvent={selectedEvent}
+                query={query}
+                sortField={sortField}
+                sortDir={sortDir}
+                data={data}
+            />
+            {/* The file also has the delegates who aren't registered in Cvent, which the table leaves out. */}
+            <DownloadMenu
+                options={[{ label: "Download", kind: "delegate-details" }]}
+                disabled={!selectedEvent}
+            />
+        </>
     );
 }

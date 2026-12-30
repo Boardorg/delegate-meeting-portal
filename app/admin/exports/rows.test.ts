@@ -7,6 +7,8 @@ import { emptyProfile } from "@/lib/attendees/formatProfile";
 import { DEFAULT_MATCHING_SETTINGS } from "@/lib/matching/settings";
 import { toCsv } from "@/lib/admin/csv";
 import {
+    DELEGATE_DETAIL_COLUMNS,
+    delegateDetailRows,
     delegateMeetingColumns,
     delegateMeetingRows,
     roundtableColumns,
@@ -302,6 +304,46 @@ describe("delegateMeetingRows", () => {
         const out = delegateMeetingRows(ctx);
         expect(out).toHaveLength(2);
         for (const r of out) expect(r).toMatchObject({ score: null, weak: null, reason: null });
+    });
+});
+
+describe("delegateDetailRows", () => {
+    test("lists every delegate by name, with unregistered ones marked and sponsor reps left out", () => {
+        const attendees = [
+            person("d2", { name: "Zoe", cventCancelled: true }),
+            person("s1", { role: "sponsor", name: "Rep" }),
+            person("d1", { name: "Ana" }),
+        ];
+        const out = delegateDetailRows(attendees);
+        expect(out.map((r) => r.delegate.name)).toEqual(["Ana", "Zoe"]);
+        const column = DELEGATE_DETAIL_COLUMNS.find((c) => c.header === "Not Registered")!;
+        expect(out.map((r) => column.value(r))).toEqual([false, true]);
+        // The loader shares one array per request, so it must keep its order.
+        expect(attendees.map((a) => a.salesforceId)).toEqual(["d2", "s1", "d1"]);
+    });
+
+    test("writes the title, the profile answers and the requested sponsors by name", () => {
+        const out = delegateDetailRows([
+            person("s1", { role: "sponsor", accountId: "acct-s1", company: "Acme" }),
+            person("d1", {
+                title: "Director, Learning",
+                profile: {
+                    ...emptyProfile(),
+                    companySize: "1,001-5,000",
+                    interestAreas: ["Data, Reporting & Learning Analytics", "Onboarding"],
+                },
+                scheduling: { maxSameCompanyMeetings: 2, requestedSponsorAccountIds: ["acct-s1", "acct-gone"] },
+            }),
+        ]);
+        const cells = Object.fromEntries(DELEGATE_DETAIL_COLUMNS.map((c) => [c.header, c.value(out[0])]));
+        expect(cells).toMatchObject({
+            Title: "Director, Learning",
+            Company: "Co d1",
+            "Company Size": "1,001-5,000",
+            "Current Focus Topics": "Data, Reporting & Learning Analytics; Onboarding",
+            "Annual Revenue": null,
+            "Sponsors Requested": "Acme; acct-gone",
+        });
     });
 });
 

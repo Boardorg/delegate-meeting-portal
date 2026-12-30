@@ -7,6 +7,9 @@ import { emptyProfile } from "@/lib/attendees/formatProfile";
 import { DEFAULT_MATCHING_SETTINGS } from "@/lib/matching/settings";
 import { toCsv } from "@/lib/admin/csv";
 import {
+    DELEGATE_DETAIL_COLUMNS,
+    delegateDetailRows,
+    delegateMeetingColumns,
     delegateMeetingRows,
     roundtableColumns,
     roundtableRows,
@@ -228,6 +231,119 @@ describe("delegateMeetingRows", () => {
         expect(out).toHaveLength(1);
         expect(out[0]).toMatchObject({ meetingId: "d2d", hostId: "d3", guestId: "d1" });
         expect(out[0].host?.name).toBe("Name d3");
+    });
+
+    const d2d = meeting({ id: "d2d", kind: "delegate_delegate", attendeeA: "d1", attendeeB: "d3" });
+
+    test("writes both titles and why the pair matched", () => {
+        const ctx = context({
+            attendees: [
+                person("d1", { title: "CLO", profile: { ...emptyProfile(), interestAreas: ["Coaching", "AI"] } }),
+                person("d3", { title: "VP, Talent", profile: { ...emptyProfile(), interestAreas: ["Coaching", "Onboarding"] } }),
+            ],
+            rows: [d2d],
+        });
+        const out = delegateMeetingRows(ctx);
+        expect(out[0].reason).toBe("Both: Coaching.");
+        expect(out[0].score).toBeGreaterThan(0);
+
+        const [header, row] = toCsv(delegateMeetingColumns("UTC"), out).split("\r\n");
+        expect(header).toContain("Host,Host Title,Host Company");
+        expect(header).toContain("Guest,Guest Title,Guest Company");
+        expect(header).toContain("Match Score,Weak Match,Match Reason");
+        expect(row).toContain("Name d1,CLO,Co d1");
+        expect(row).toContain('Name d3,"VP, Talent",Co d3');
+        expect(row).toContain("Both: Coaching.");
+    });
+
+    test("marks a pair weak only when it scores below the event's minimum", () => {
+        const profile = { ...emptyProfile(), interestAreas: ["Coaching"] };
+        const attendees = [person("d1", { profile }), person("d3", { profile })];
+        const score = delegateMeetingRows(context({ attendees, rows: [d2d] }))[0].score!;
+        /**
+         * Whether the pair is weak under a minimum score.
+         *
+         * @param {number} minScore - The event's minimum D2D score.
+         * @returns {boolean | null} The row's weak flag.
+         */
+        const weakAt = (minScore: number): boolean | null => {
+            const settings = {
+                ...DEFAULT_MATCHING_SETTINGS,
+                d2d: { ...DEFAULT_MATCHING_SETTINGS.d2d, minScore },
+            };
+            return delegateMeetingRows(context({ attendees, rows: [d2d], settings }))[0].weak;
+        };
+        expect(weakAt(score)).toBe(false);
+        expect(weakAt(score + 1)).toBe(true);
+    });
+
+    test("scores bands from the delegates D2D can match, like the run does", () => {
+        // The middle band is only held by a delegate the run leaves out, so the other two are neighbours.
+        const ctx = context({
+            attendees: [
+                person("d1", { profile: { ...emptyProfile(), companySize: "1-100" } }),
+                person("d2", { conferenceOnly: true, profile: { ...emptyProfile(), companySize: "101-500" } }),
+                person("d3", { profile: { ...emptyProfile(), companySize: "501-1000" } }),
+            ],
+            rows: [d2d],
+        });
+        expect(delegateMeetingRows(ctx)[0].reason).toBe("Similar company size.");
+    });
+
+    test("leaves the match details blank for an appointment only in Cvent or an unknown delegate", () => {
+        const ctx = context({
+            rows: [meeting({ id: "gone", kind: "delegate_delegate", attendeeA: "d1", attendeeB: "unknown" })],
+            cventOnly: [
+                {
+                    appointment: appointment("ap-9", ["c-d1", "c-d3"], "2027-01-20T11:00:00.000Z"),
+                    delegateIds: ["d1", "d3"],
+                    hasSponsor: false,
+                },
+            ],
+        });
+        const out = delegateMeetingRows(ctx);
+        expect(out).toHaveLength(2);
+        for (const r of out) expect(r).toMatchObject({ score: null, weak: null, reason: null });
+    });
+});
+
+describe("delegateDetailRows", () => {
+    test("lists every delegate by name, with unregistered ones marked and sponsor reps left out", () => {
+        const attendees = [
+            person("d2", { name: "Zoe", cventCancelled: true }),
+            person("s1", { role: "sponsor", name: "Rep" }),
+            person("d1", { name: "Ana" }),
+        ];
+        const out = delegateDetailRows(attendees);
+        expect(out.map((r) => r.delegate.name)).toEqual(["Ana", "Zoe"]);
+        const column = DELEGATE_DETAIL_COLUMNS.find((c) => c.header === "Not Registered")!;
+        expect(out.map((r) => column.value(r))).toEqual([false, true]);
+        // The loader shares one array per request, so it must keep its order.
+        expect(attendees.map((a) => a.salesforceId)).toEqual(["d2", "s1", "d1"]);
+    });
+
+    test("writes the title, the profile answers and the requested sponsors by name", () => {
+        const out = delegateDetailRows([
+            person("s1", { role: "sponsor", accountId: "acct-s1", company: "Acme" }),
+            person("d1", {
+                title: "Director, Learning",
+                profile: {
+                    ...emptyProfile(),
+                    companySize: "1,001-5,000",
+                    interestAreas: ["Data, Reporting & Learning Analytics", "Onboarding"],
+                },
+                scheduling: { maxSameCompanyMeetings: 2, requestedSponsorAccountIds: ["acct-s1", "acct-gone"] },
+            }),
+        ]);
+        const cells = Object.fromEntries(DELEGATE_DETAIL_COLUMNS.map((c) => [c.header, c.value(out[0])]));
+        expect(cells).toMatchObject({
+            Title: "Director, Learning",
+            Company: "Co d1",
+            "Company Size": "1,001-5,000",
+            "Current Focus Topics": "Data, Reporting & Learning Analytics; Onboarding",
+            "Annual Revenue": null,
+            "Sponsors Requested": "Acme; acct-gone",
+        });
     });
 });
 
